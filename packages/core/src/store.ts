@@ -1,0 +1,88 @@
+import { InvalidReviewError, parseReview, type Review } from './review.ts'
+
+/** File access a host provides to core. Paths are relative to the reviewed repo root, or absolute. */
+export type StoragePort = {
+  /** Resolves the file's text, or `undefined` when it does not exist. */
+  read: (path: string) => Promise<string | undefined>
+  /** Replaces the file's content, creating parent directories as needed. */
+  write: (path: string, text: string) => Promise<void>
+  /** Resolves the file's modification time, or `undefined` when it does not exist. */
+  stat: (path: string) => Promise<{ mtimeMs: number } | undefined>
+}
+
+const MAX_UPDATE_ATTEMPTS = 5
+
+export class ReviewNotFoundError extends Error {
+  constructor(readonly branch: string) {
+    super(`No review for branch ${branch}`)
+    this.name = 'ReviewNotFoundError'
+  }
+}
+
+export class RevisionConflictError extends Error {
+  constructor(
+    readonly branch: string,
+    readonly expected: number,
+    readonly actual: number,
+  ) {
+    super(`Review for ${branch} is at revision ${actual}, expected ${expected}`)
+    this.name = 'RevisionConflictError'
+  }
+}
+
+/** Path of a branch's review file. Slashes in the branch name become subdirectories. */
+export const reviewPath = (branch: string) => `.claude/code-review/${branch}.json`
+
+/**
+ * Reads and writes review documents, one JSON file per branch.
+ *
+ * Every save bumps `revision`. Saving a review whose `revision` is not the one on disk
+ * throws `RevisionConflictError`, so a stale copy never overwrites a newer one.
+ * The check and the write are not atomic: two writers within the same instant can still race.
+ */
+export const createReviewStore = (storage: StoragePort) => {
+  const load = async (branch: string) => {
+    const text = await storage.read(reviewPath(branch))
+    if (text === undefined) return undefined
+    let json: unknown
+    try {
+      json = JSON.parse(text)
+    } catch {
+      throw new InvalidReviewError('', 'not valid JSON')
+    }
+    return parseReview(json)
+  }
+
+  const save = async (review: Review) => {
+    const onDisk = await load(review.branch)
+    const actual = onDisk?.revision ?? 0
+    if (actual !== review.revision) throw new RevisionConflictError(review.branch, review.revision, actual)
+    const saved = parseReview({ ...review, revision: review.revision + 1 })
+    await storage.write(reviewPath(review.branch), `${JSON.stringify(saved, null, 2)}\n`)
+    return saved
+  }
+
+  /**
+   * Applies `change` to the branch's latest review and saves it.
+   * On a concurrent write, reloads and applies `change` again, so `change` must be safe to rerun.
+   * Throws `ReviewNotFoundError` when the branch has no review.
+   */
+  const update = async (branch: string, change: (review: Review) => Review | Promise<Review>) => {
+    for (let attempt = 1; ; attempt++) {
+      const current = await load(branch)
+      if (!current) throw new ReviewNotFoundError(branch)
+      try {
+        return await save({ ...(await change(current)), revision: current.revision })
+      } catch (error) {
+        if (!(error instanceof RevisionConflictError) || attempt >= MAX_UPDATE_ATTEMPTS) throw error
+      }
+    }
+  }
+
+  /** Modification time of the branch's review file, `undefined` when there is none. */
+  const changedAt = async (branch: string) => (await storage.stat(reviewPath(branch)))?.mtimeMs
+
+  return { load, save, update, changedAt }
+}
+
+export type ReviewStore = ReturnType<typeof createReviewStore>
