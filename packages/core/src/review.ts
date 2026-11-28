@@ -109,3 +109,64 @@ export const parseReview = (input: unknown) => {
   const [issue] = result.error.issues
   throw new InvalidReviewError(issue.path.join('.'), issue.message)
 }
+
+export class UnknownEntryError extends Error {
+  constructor(
+    readonly kind: 'critical part' | 'test',
+    readonly id: string,
+  ) {
+    super(`No ${kind} ${id}`)
+    this.name = 'UnknownEntryError'
+  }
+}
+
+const sameRange = (a: LineRange, b: LineRange) => a.start === b.start && a.end === b.end
+
+const applyChanges = <Entry extends { id: string; reviewed: boolean }, Change extends { id: string }>(
+  kind: UnknownEntryError['kind'],
+  entries: Entry[],
+  changes: Change[],
+  isTouched: (entry: Entry, change: Change) => boolean,
+) => {
+  const byId = new Map(changes.map(change => [change.id, change]))
+  for (const id of byId.keys()) {
+    if (!entries.some(entry => entry.id === id)) throw new UnknownEntryError(kind, id)
+  }
+  return entries.map(entry => {
+    const change = byId.get(entry.id)
+    if (!change) return entry
+    const defined = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined))
+    return { ...entry, ...defined, reviewed: entry.reviewed && !isTouched(entry, change) }
+  })
+}
+
+/**
+ * Moves or renames critical parts after a fix. A part whose range or symbol changes loses its "reviewed" check.
+ * Throws `UnknownEntryError` on an unknown id, leaving the review unchanged.
+ */
+export const updateCriticalParts = (review: Review, changes: { id: string; range?: LineRange; symbol?: string }[]) => ({
+  ...review,
+  criticalParts: applyChanges(
+    'critical part',
+    review.criticalParts,
+    changes,
+    (part, change) => (change.range !== undefined && !sameRange(part.range, change.range)) || (change.symbol !== undefined && change.symbol !== part.symbol),
+  ),
+})
+
+/**
+ * Updates tests after a fix. A test whose range, title or summary changes loses its "reviewed" check.
+ * Throws `UnknownEntryError` on an unknown id, leaving the review unchanged.
+ */
+export const updateTests = (review: Review, changes: { id: string; range?: LineRange; title?: string; summary?: string }[]) => ({
+  ...review,
+  tests: applyChanges(
+    'test',
+    review.tests,
+    changes,
+    (test, change) =>
+      (change.range !== undefined && !sameRange(test.range, change.range)) ||
+      (change.title !== undefined && change.title !== test.title) ||
+      (change.summary !== undefined && change.summary !== test.summary),
+  ),
+})

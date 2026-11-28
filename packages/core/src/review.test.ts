@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { InvalidReviewError, parseReview } from './review.ts'
+import { InvalidReviewError, parseReview, UnknownEntryError, updateCriticalParts, updateTests } from './review.ts'
 import { aCriticalPart, aReview, aTest, aThread } from './testing/fixtures.ts'
 
 const failingPath = (input: unknown) => {
@@ -49,5 +49,48 @@ describe('parseReview', () => {
 
   it('names the root when the document is not an object', () => {
     expect(() => parseReview('nope')).toThrow('Invalid review at (root)')
+  })
+})
+
+describe('updateCriticalParts', () => {
+  const review = aReview({
+    criticalParts: [
+      aCriticalPart({ id: 'moved', range: { start: 10, end: 20 }, reviewed: true }),
+      aCriticalPart({ id: 'renamed', symbol: 'verify', reviewed: true }),
+      aCriticalPart({ id: 'untouched', reviewed: true }),
+    ],
+  })
+
+  it('unchecks a part whose range changes', () => {
+    const [moved] = updateCriticalParts(review, [{ id: 'moved', range: { start: 12, end: 22 } }]).criticalParts
+    expect(moved).toMatchObject({ range: { start: 12, end: 22 }, reviewed: false })
+  })
+
+  it('unchecks a part whose symbol changes', () => {
+    const renamed = updateCriticalParts(review, [{ id: 'renamed', symbol: 'verifyToken' }]).criticalParts[1]
+    expect(renamed).toMatchObject({ symbol: 'verifyToken', reviewed: false })
+  })
+
+  it('keeps the check of parts not touched, or given their current values', () => {
+    const parts = updateCriticalParts(review, [{ id: 'moved', range: { start: 10, end: 20 } }]).criticalParts
+    expect(parts.map(p => p.reviewed)).toEqual([true, true, true])
+  })
+
+  it('rejects an unknown part', () => {
+    expect(() => updateCriticalParts(review, [{ id: 'nope', range: { start: 1, end: 1 } }])).toThrow(UnknownEntryError)
+  })
+})
+
+describe('updateTests', () => {
+  const review = aReview({ tests: [aTest({ id: 'a', reviewed: true }), aTest({ id: 'b', reviewed: true })] })
+
+  it('unchecks a test whose range, title or summary changes', () => {
+    for (const change of [{ range: { start: 1, end: 3 } }, { title: 'rejects tokens expiring now' }, { summary: 'Pins expiry boundary' }]) {
+      expect(updateTests(review, [{ id: 'a', ...change }]).tests.map(t => t.reviewed)).toEqual([false, true])
+    }
+  })
+
+  it('rejects an unknown test', () => {
+    expect(() => updateTests(review, [{ id: 'nope', title: 'x' }])).toThrow(UnknownEntryError)
   })
 })
