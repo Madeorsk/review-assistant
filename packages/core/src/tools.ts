@@ -1,0 +1,120 @@
+import { z } from 'zod'
+import { CriticalPartSchema, LineRangeSchema, TestEntrySchema } from './review.ts'
+import type { ReviewService } from './service.ts'
+
+export type ToolResult = { text: string; isError?: boolean }
+
+/** One agent tool, independent of the host that registers it. */
+export type AgentTool = {
+  name: string
+  description: string
+  /** JSON Schema of the input object. */
+  inputSchema: Record<string, unknown>
+  /** Validates `input`, runs the tool, and resolves a result. Never rejects: failures come back with `isError`. */
+  handler: (input: unknown) => Promise<ToolResult>
+}
+
+const tool = <Shape extends z.ZodRawShape>(
+  name: string,
+  description: string,
+  shape: Shape,
+  run: (input: z.infer<z.ZodObject<Shape>>) => Promise<unknown>,
+): AgentTool => {
+  const schema = z.object(shape)
+  const { $schema: _, ...inputSchema } = z.toJSONSchema(schema) as Record<string, unknown>
+  return {
+    name,
+    description,
+    inputSchema,
+    handler: async input => {
+      const parsed = schema.safeParse(input ?? {})
+      if (!parsed.success) return { text: `Invalid input: ${z.prettifyError(parsed.error)}`, isError: true }
+      try {
+        const result = await run(parsed.data)
+        return { text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) }
+      } catch (error) {
+        return { text: error instanceof Error ? error.message : String(error), isError: true }
+      }
+    },
+  }
+}
+
+const threadId = z.string().describe('Id of the thread')
+const text = z.string().min(1)
+
+/** Every agent tool, bound to a review service. Hosts register them as-is. */
+export const createAgentTools = (service: ReviewService) => [
+  tool(
+    'start_review',
+    'Create the review of the checked-out branch, or move an existing one to the current base and head. Returns the review and the changed files.',
+    { base: z.string().optional().describe('Ref to diff against instead of the default base') },
+    ({ base }) => service.start(base),
+  ),
+  tool('read_review', 'Read the review of the checked-out branch: critical parts, tests, non-critical files, threads, batches.', {}, async () => {
+    return (await service.read()) ?? 'No review for this branch. Run start_review first.'
+  }),
+  tool(
+    'set_critical_parts',
+    'Replace the ranked critical parts of the review. Each is a hunk or symbol range of the head side with a one-line reason.',
+    { parts: z.array(CriticalPartSchema.omit({ id: true, reviewed: true })) },
+    ({ parts }) => service.setCriticalParts(parts),
+  ),
+  tool(
+    'set_tests',
+    'Replace the tests of the review: changed tests and existing tests covering changed code. Summary of what it pins: 10 words max, only when the title is not enough.',
+    { tests: z.array(TestEntrySchema.omit({ id: true, reviewed: true })) },
+    ({ tests }) => service.setTests(tests),
+  ),
+  tool(
+    'set_non_critical_files',
+    'Replace the list of changed files that hold no critical part.',
+    { files: z.array(z.string().min(1)) },
+    ({ files }) => service.setNonCriticalFiles(files),
+  ),
+  tool(
+    'list_agent_queue',
+    'List what needs the agent: threads awaiting an answer, live threads ready to fix, pending batches with their unsolved threads.',
+    {},
+    () => service.agentQueue(),
+  ),
+  tool('reply_thread', 'Answer or ask a question in a thread, without proposing a fix.', { threadId, text }, ({ threadId, text }) =>
+    service.agent.reply(threadId, text),
+  ),
+  tool('propose_fix', 'Propose a fix in a thread. The user validates it before you apply it.', { threadId, text }, ({ threadId, text }) =>
+    service.agent.propose(threadId, text),
+  ),
+  tool(
+    'reopen_thread',
+    'Withdraw a proposal, validated or not, to discuss further.',
+    { threadId, text: text.optional() },
+    ({ threadId, text }) => service.agent.reopen(threadId, text),
+  ),
+  tool(
+    'solve_thread',
+    'Close a thread: after its fix is committed, or as an answered question.',
+    { threadId, text: text.optional() },
+    ({ threadId, text }) => service.agent.solve(threadId, text),
+  ),
+  tool(
+    'auto_apply_thread',
+    'Close a live thread whose trivial fix you applied and committed without validation. Flags it auto-applied.',
+    { threadId, text },
+    ({ threadId, text }) => service.agent.autoApply(threadId, text),
+  ),
+  tool(
+    'update_critical_parts',
+    'Move or rename critical parts touched by a fix. Changed parts lose their reviewed check.',
+    { parts: z.array(z.object({ id: z.string(), range: LineRangeSchema.optional(), symbol: z.string().min(1).optional() })) },
+    ({ parts }) => service.agent.updateCriticalParts(parts),
+  ),
+  tool(
+    'update_tests',
+    'Update tests touched by a fix. Changed tests lose their reviewed check.',
+    {
+      tests: z.array(
+        z.object({ id: z.string(), range: LineRangeSchema.optional(), title: z.string().min(1).optional(), summary: TestEntrySchema.shape.summary }),
+      ),
+    },
+    ({ tests }) => service.agent.updateTests(tests),
+  ),
+]
