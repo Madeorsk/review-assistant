@@ -1,0 +1,68 @@
+import { parseDiff } from './diff.ts'
+
+/** Command execution a host provides to core. Runs `argv` without a shell, in the reviewed repo. */
+export type ProcessPort = {
+  run: (argv: readonly string[]) => Promise<{ exitCode: number; stdout: string; stderr: string; isStdoutTruncated?: boolean }>
+}
+
+export const BASE_CANDIDATES = ['origin/HEAD', 'main', 'master'] as const
+
+export class NoBaseError extends Error {
+  constructor(readonly tried: readonly string[]) {
+    super(`No diff base found. Tried: ${tried.join(', ')}`)
+    this.name = 'NoBaseError'
+  }
+}
+
+export class GitError extends Error {
+  constructor(
+    readonly argv: readonly string[],
+    readonly stderr: string,
+  ) {
+    super(`${argv.join(' ')} failed: ${stderr.trim() || 'no output'}`)
+    this.name = 'GitError'
+  }
+}
+
+/** Reads the branch diff of the repo the process port runs in. */
+export const createGitReader = (process: ProcessPort) => {
+  const git = async (...args: string[]) => {
+    const argv = ['git', ...args]
+    const result = await process.run(argv)
+    if (result.exitCode !== 0) throw new GitError(argv, result.stderr)
+    if (result.isStdoutTruncated) throw new GitError(argv, 'output too large')
+    return result.stdout
+  }
+
+  const commitExists = async (ref: string) => (await process.run(['git', 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).exitCode === 0
+
+  /** Name of the checked-out branch. Throws `GitError` on a detached HEAD. */
+  const currentBranch = async () => {
+    const branch = (await git('rev-parse', '--abbrev-ref', 'HEAD')).trim()
+    if (branch === 'HEAD') throw new GitError(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], 'detached HEAD, no branch to review')
+    return branch
+  }
+
+  /**
+   * Merge-base of HEAD with `override` when given, else with the first existing of `origin/HEAD`, `main`, `master`.
+   * Throws `NoBaseError` naming every ref tried when none exists.
+   */
+  const resolveBase = async (override?: string) => {
+    const candidates = override ? [override] : BASE_CANDIDATES
+    for (const ref of candidates) {
+      if (await commitExists(ref)) return (await git('merge-base', 'HEAD', ref)).trim()
+    }
+    throw new NoBaseError(candidates)
+  }
+
+  /** The branch, its base and head commits, and the parsed `base..HEAD` diff. */
+  const readBranchDiff = async (override?: string) => {
+    const [branch, base, head] = await Promise.all([currentBranch(), resolveBase(override), git('rev-parse', 'HEAD')])
+    const diff = await git('-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-M', base, 'HEAD')
+    return { branch, base, head: head.trim(), files: parseDiff(diff) }
+  }
+
+  return { currentBranch, resolveBase, readBranchDiff }
+}
+
+export type GitReader = ReturnType<typeof createGitReader>
