@@ -60,6 +60,13 @@ export const ThreadSchema = z.object({
   messages: z.array(MessageSchema),
 })
 
+/** A submitted set of validated batched threads, fixed together by the agent. */
+export const BatchSchema = z.object({
+  id: z.string().min(1),
+  threadIds: z.array(z.string().min(1)).min(1),
+  submittedAt: z.iso.datetime(),
+})
+
 export const ReviewSchema = z.object({
   branch: z.string().min(1),
   base: z.string().min(1),
@@ -68,6 +75,7 @@ export const ReviewSchema = z.object({
   tests: z.array(TestEntrySchema),
   nonCriticalFiles: z.array(z.string().min(1)),
   threads: z.array(ThreadSchema),
+  batches: z.array(BatchSchema),
   revision: z.int().min(0),
 })
 
@@ -77,6 +85,7 @@ export type TestEntry = z.infer<typeof TestEntrySchema>
 export type Anchor = z.infer<typeof AnchorSchema>
 export type Message = z.infer<typeof MessageSchema>
 export type Thread = z.infer<typeof ThreadSchema>
+export type Batch = z.infer<typeof BatchSchema>
 export type Review = z.infer<typeof ReviewSchema>
 
 /** Thrown by `parseReview` on an invalid document. `path` is dotted, e.g. `threads.0.anchor.range.end`. */

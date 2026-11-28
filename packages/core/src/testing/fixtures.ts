@@ -38,6 +38,7 @@ export const aReview = (overrides: Partial<Review> = {}) => ({
   tests: [aTest()],
   nonCriticalFiles: ['README.md'],
   threads: [aThread()],
+  batches: [],
   revision: 0,
   ...overrides,
 } satisfies Review)
