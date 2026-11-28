@@ -1,0 +1,9 @@
+{
+  "name": "@review-assistant/mcp",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run --passWithNoTests"
+  }
+}
