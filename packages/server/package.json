@@ -1,5 +1,5 @@
 {
-  "name": "@review-assistant/mcp",
+  "name": "@review-assistant/server",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,15 +8,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
     "@review-assistant/core": "workspace:*",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
     "vite": "8.4.0"
-  },
-  "bin": {
-    "review-assistant-mcp": "./dist/index.js"
   }
 }

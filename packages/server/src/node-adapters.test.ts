@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { nodeProcess, nodeStorage } from './node-adapters.ts'
 
-const dir = () => mkdtempSync(join(tmpdir(), 'review-assistant-mcp-'))
+const dir = () => mkdtempSync(join(tmpdir(), 'review-assistant-server-'))
 
 describe('node storage', () => {
   it('reads a missing file as undefined', async () => {

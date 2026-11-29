@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "check": "pnpm -r typecheck && pnpm -r test",
-    "build": "pnpm --filter @review-assistant/mcp build && pnpm --filter @review-assistant/web build && pnpm --filter @review-assistant/mod build"
+    "build": "pnpm --filter @review-assistant/server build && pnpm --filter @review-assistant/web build && pnpm --filter @review-assistant/mod build"
   },
   "devDependencies": {
     "typescript": "7.0.2",

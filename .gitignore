@@ -2,3 +2,4 @@ node_modules/
 dist/
 packages/mod/plugin/hooks/register.js
 packages/mod/plugin/.claude-plugin/types/
+packages/mod/plugin/server/
