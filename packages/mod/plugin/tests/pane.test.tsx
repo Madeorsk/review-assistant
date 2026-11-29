@@ -64,6 +64,20 @@ describe('review pane', () => {
       await ui.unmount()
     })
 
+    test(`links to the web UI when its server runs, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review())
+      const ui = await $.ui.mount({ ...PANE, surface })
+      expect(await ui.find({ type: 'Text', text: /127\.0\.0\.1/ })).toBeUndefined()
+      await ui.unmount()
+
+      files.set('/repo/.claude/code-review/web.json', JSON.stringify({ url: 'http://127.0.0.1:7357/', pid: 1 }))
+      const withServer = await $.ui.mount({ ...PANE, surface })
+      expect(await withServer.find({ type: 'Text', text: 'http://127.0.0.1:7357/' })).toBeDefined()
+      if (surface === 'terminal') expect(await withServer.find({ type: 'Link', text: 'Open in browser' })).toBeDefined()
+      await withServer.unmount()
+    })
+
     test(`checks a focused part as reviewed, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review())

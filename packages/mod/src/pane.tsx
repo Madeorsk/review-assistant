@@ -19,7 +19,7 @@ import {
 import type { PaneView } from '../plugin/types/index.d.ts'
 import { codeView } from './code-view.tsx'
 import { wakeAgent } from './bridge.ts'
-import { reviewService } from './services.ts'
+import { readWebUrl, reviewService } from './services.ts'
 import { paneView, reviewRevision } from './state.ts'
 import { composerView, threadView } from './thread-view.tsx'
 
@@ -38,7 +38,7 @@ const count = (label: string, { done, total }: { done: number; total: number }) 
 /** Draws the review pane of the session's branch. */
 export async function renderPane($: EngineInterface, e: RenderInput & { component: 'Pane' }) {
   const ui = $.ui.resolve(e)
-  const { Box, Text, Button } = ui
+  const { Box, Text, Button, Link } = ui
   const view = await read($, paneView)
   await read($, reviewRevision)
   const service = reviewService($)
@@ -65,6 +65,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
   if (!review) return <Text dimColor>No review for this branch. Run /code-review-start to build one.</Text>
 
   const stats = progress(review)
+  const webUrl = await readWebUrl($)
   const header = (
     <Box key="header" flexDirection="row" gap={2}>
       <Text weight="bold">{review.branch}</Text>
@@ -75,6 +76,8 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
       <Button key="refresh" hotkey="r" plain dimColor onPress={() => refreshPane($)}>
         refresh
       </Button>
+      {webUrl ? <Link href={webUrl} label="Open in browser" /> : null}
+      {webUrl ? <Text dimColor>{webUrl}</Text> : null}
     </Box>
   )
 
