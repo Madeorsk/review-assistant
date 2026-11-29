@@ -137,3 +137,7 @@ export const parseDiff = (text: string) => {
 
   return files
 }
+
+/** Hunks of `file` whose head side overlaps the inclusive `range`. */
+export const hunksOverlapping = (file: DiffFile, range: { start: number; end: number }) =>
+  file.hunks.filter(hunk => hunk.newStart <= range.end && hunk.newStart + Math.max(hunk.newLines, 1) - 1 >= range.start)

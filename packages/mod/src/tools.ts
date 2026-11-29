@@ -1,5 +1,6 @@
 import type { EngineInterface, On } from 'claude-code'
 import { createAgentTools } from '@review-assistant/core'
+import { refreshPane } from './pane.tsx'
 import { reviewService } from './services.ts'
 
 const PREFIX = 'mcp__review-assistant__'
@@ -23,6 +24,7 @@ export function serveAgentTools(on: On) {
     if (!tool) return next(e)
     const { tool: _, tool_use_id: __, ...input } = e
     const result = await tool.handler(input)
+    if (!result.isError) await refreshPane($)
     return result.isError ? { deny: result.text } : { result: result.text }
   })
 }

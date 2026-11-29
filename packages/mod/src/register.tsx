@@ -1,5 +1,6 @@
 import type { Register } from 'claude-code'
 import { registerCommands, serveCommands } from './commands.ts'
+import { renderPane } from './pane.tsx'
 import { registerAgentTools, serveAgentTools } from './tools.ts'
 
 export const register: Register = on => {
@@ -10,4 +11,5 @@ export const register: Register = on => {
   })
   serveAgentTools(on)
   serveCommands(on)
+  on('ui.render', { component: 'Pane', requestId: 'review-assistant' }, ($, e) => renderPane($, e))
 }

@@ -53,6 +53,13 @@ describe('review service user actions', () => {
     await expect(service.user.submitBatch()).rejects.toBeInstanceOf(EmptyBatchError)
   })
 
+  it('reads the diff from the review base and files at HEAD', async () => {
+    const { service } = setupService()
+    await service.start()
+    expect((await service.readDiff()).map(f => f.path)).toEqual(['a.ts', 'b.test.ts'])
+    expect(await service.readFileAtHead('a.ts')).toBe('one\nTWO\nthree\n')
+  })
+
   it('lets the user resolve an answered question', async () => {
     const { service } = setupService()
     await service.start()

@@ -25,16 +25,16 @@ export const threadView = (
   const isSolved = thread.status === 'solved'
   return (
     <Box key={key('box')} flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
-      <Text key={key('badges')} dimColor>
+      <Text dimColor>
         {`${thread.anchor.file}:${thread.anchor.range.start}-${thread.anchor.range.end} · ${threadBadges(thread)}`}
       </Text>
       {isSolved && thread.anchor.snippet ? (
-        <Text key={key('snippet')} dimColor italic>
+        <Text dimColor italic>
           {thread.anchor.snippet}
         </Text>
       ) : null}
       {thread.messages.map(message => (
-        <Text key={key(`message:${message.id}`)}>
+        <Text>
           <Text weight="bold" color={message.author === 'agent' ? 'claude' : 'text'}>{`${message.author}: `}</Text>
           {message.text}
         </Text>
@@ -78,7 +78,7 @@ export const composerView = (
   const { Box, Text, Button, Input } = ui
   return (
     <Box key="composer:box" flexDirection="column" borderStyle="round" paddingX={1}>
-      <Text key="composer:range" dimColor>{`Comment on ${props.rangeLabel}`}</Text>
+      <Text dimColor>{`Comment on ${props.rangeLabel}`}</Text>
       <Box flexDirection="row" gap={2}>
         <Button key="composer:kind" onPress={() => props.onKind(props.kind === 'live' ? 'batched' : 'live')}>
           {props.kind === 'live' ? 'Live: fixed right away' : 'Batched: fixed with the batch'}

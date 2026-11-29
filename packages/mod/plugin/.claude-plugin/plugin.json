@@ -1,5 +1,6 @@
 {
   "name": "review-assistant",
   "version": "0.1.0",
-  "description": "Review AI-written branches: critical parts, tests, and comment threads the agent answers and fixes."
+  "description": "Review AI-written branches: critical parts, tests, and comment threads the agent answers and fixes.",
+  "types": "./types/index.d.ts"
 }

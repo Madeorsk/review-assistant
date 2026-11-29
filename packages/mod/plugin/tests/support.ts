@@ -20,6 +20,7 @@ const GIT: Record<string, { exitCode: number; stdout: string }> = {
   'git rev-parse --verify --quiet main^{commit}': { exitCode: 0, stdout: 'base123\n' },
   'git merge-base HEAD main': { exitCode: 0, stdout: 'base123\n' },
   'git rev-parse HEAD': { exitCode: 0, stdout: 'head456\n' },
+  'git show HEAD:src/a.test.ts': { exitCode: 0, stdout: 'it("uppercases two", () => {\n  expect(upper("two")).toBe("TWO")\n})\n' },
   'git -c core.quotePath=false diff --no-color --no-ext-diff -M base123 HEAD': { exitCode: 0, stdout: DIFF },
 }
 
@@ -61,6 +62,7 @@ export const startSession = async ($: Parameters<TestBody>[0], on: On) => {
     commands.push(e)
     return { value: { command: e.name } }
   })
+  on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   return { tools, commands }

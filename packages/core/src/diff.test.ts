@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseDiff } from './diff.ts'
+import { hunksOverlapping, parseDiff } from './diff.ts'
 
 const lines = (...rows: string[]) => rows.join('\n')
 
@@ -153,5 +153,20 @@ describe('parseDiff', () => {
 
   it('returns no files for empty output', () => {
     expect(parseDiff('')).toEqual([])
+  })
+})
+
+describe('hunksOverlapping', () => {
+  const [file] = parseDiff(
+    lines('diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1,2 +1,3 @@', ' a', '+b', ' c', '@@ -20,2 +21,2 @@', '-x', '+y', ' z'),
+  )
+
+  it('keeps hunks whose head side meets the range', () => {
+    expect(hunksOverlapping(file, { start: 3, end: 21 }).map(h => h.newStart)).toEqual([1, 21])
+    expect(hunksOverlapping(file, { start: 22, end: 30 }).map(h => h.newStart)).toEqual([21])
+  })
+
+  it('returns none outside every hunk', () => {
+    expect(hunksOverlapping(file, { start: 4, end: 20 })).toEqual([])
   })
 })
