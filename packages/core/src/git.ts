@@ -55,6 +55,9 @@ export const createGitReader = (process: ProcessPort) => {
     throw new NoBaseError(candidates)
   }
 
+  /** Absolute path of the repo's top-level directory. */
+  const repoRoot = async () => (await git('rev-parse', '--show-toplevel')).trim()
+
   /** The branch, its base and head commits, and the parsed `base..HEAD` diff. */
   const readBranchDiff = async (override?: string) => {
     const [branch, base, head] = await Promise.all([currentBranch(), resolveBase(override), git('rev-parse', 'HEAD')])
@@ -62,7 +65,7 @@ export const createGitReader = (process: ProcessPort) => {
     return { branch, base, head: head.trim(), files: parseDiff(diff) }
   }
 
-  return { currentBranch, resolveBase, readBranchDiff }
+  return { currentBranch, resolveBase, repoRoot, readBranchDiff }
 }
 
 export type GitReader = ReturnType<typeof createGitReader>

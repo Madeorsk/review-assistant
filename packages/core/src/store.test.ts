@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { InvalidReviewError } from './review.ts'
-import { createReviewStore, reviewPath, ReviewNotFoundError, RevisionConflictError } from './store.ts'
+import { createReviewStore, reviewPath, rootedStorage, ReviewNotFoundError, RevisionConflictError } from './store.ts'
 import { aReview } from './testing/fixtures.ts'
 import { createMemoryStorage } from './testing/memory-storage.ts'
 
@@ -79,5 +79,27 @@ describe('review store', () => {
     const first = await store.changedAt('feat/login')
     await store.update('feat/login', r => r)
     expect(await store.changedAt('feat/login')).toBeGreaterThan(first!)
+  })
+})
+
+describe('rootedStorage', () => {
+  it('resolves relative paths against the root, once', async () => {
+    const { storage, files } = createMemoryStorage()
+    let calls = 0
+    const rooted = rootedStorage(storage, async () => {
+      calls++
+      return '/repo'
+    })
+    await rooted.write('.claude/a.json', 'x')
+    expect(await rooted.read('.claude/a.json')).toBe('x')
+    expect(await rooted.stat('.claude/a.json')).toBeDefined()
+    expect([...files.keys()]).toEqual(['/repo/.claude/a.json'])
+    expect(calls).toBe(1)
+  })
+
+  it('passes absolute paths through', async () => {
+    const { storage, files } = createMemoryStorage()
+    await rootedStorage(storage, async () => '/repo').write('/elsewhere/a.json', 'x')
+    expect([...files.keys()]).toEqual(['/elsewhere/a.json'])
   })
 })

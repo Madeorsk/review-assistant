@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { realpathSync, writeFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { createGitReader, GitError, NoBaseError } from './git.ts'
 import { createGitRepo } from './testing/git-repo.ts'
@@ -91,6 +91,12 @@ describe('git reader', () => {
     const diff = await createGitReader(repo.process).readBranchDiff()
 
     expect(diff.files.map(f => f.path)).toEqual(['b.ts'])
+  })
+
+  it('finds the repo root', async () => {
+    const repo = createGitRepo()
+    repo.commit({ 'a.ts': '1\n' })
+    expect(await createGitReader(repo.process).repoRoot()).toBe(realpathSync(repo.dir))
   })
 
   it('fails with git output when the process reports truncated output', async () => {

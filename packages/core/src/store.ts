@@ -30,6 +30,20 @@ export class RevisionConflictError extends Error {
   }
 }
 
+/**
+ * A storage port resolving relative paths against `root()`, called once on first use.
+ * Absolute paths pass through.
+ */
+export const rootedStorage = (storage: StoragePort, root: () => Promise<string>): StoragePort => {
+  let resolved: Promise<string> | undefined
+  const resolve = async (path: string) => (path.startsWith('/') ? path : `${await (resolved ??= root())}/${path}`)
+  return {
+    read: async path => storage.read(await resolve(path)),
+    write: async (path, text) => storage.write(await resolve(path), text),
+    stat: async path => storage.stat(await resolve(path)),
+  }
+}
+
 /** Path of a branch's review file. Slashes in the branch name become subdirectories. */
 export const reviewPath = (branch: string) => `.claude/code-review/${branch}.json`
 
