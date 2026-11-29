@@ -141,3 +141,13 @@ export const parseDiff = (text: string) => {
 /** Hunks of `file` whose head side overlaps the inclusive `range`. */
 export const hunksOverlapping = (file: DiffFile, range: { start: number; end: number }) =>
   file.hunks.filter(hunk => hunk.newStart <= range.end && hunk.newStart + Math.max(hunk.newLines, 1) - 1 >= range.start)
+
+/** One drawn line of code. `line` is its head-side number: absent on a deleted line, which cannot be selected. */
+export type CodeLine = { kind: 'context' | 'add' | 'delete'; text: string; line?: number }
+
+/** The lines of a diff hunk, in order. */
+export const hunkLines = (hunk: DiffHunk): CodeLine[] =>
+  hunk.lines.map(line => (line.type === 'delete' ? { kind: 'delete', text: line.text } : { kind: line.type, text: line.text, line: line.newLine }))
+
+/** Head-side line numbers a cursor can stand on. */
+export const selectableLines = (lines: readonly CodeLine[]) => lines.flatMap(line => (line.line === undefined ? [] : [line.line]))

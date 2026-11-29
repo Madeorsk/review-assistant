@@ -1,9 +1,23 @@
 import { read, update } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
-import { clickLine, initialSelection, moveCursor, selectedRange, toggleAnchor, type DiffFile } from '@review-assistant/core'
+import {
+  clickLine,
+  focusTarget,
+  initialSelection,
+  linesFor,
+  moveCursor,
+  progress,
+  rankedParts,
+  selectableLines,
+  selectedRange,
+  snippetOf,
+  threadsFor,
+  toggleAnchor,
+  type CodeLine,
+  type DiffFile,
+} from '@review-assistant/core'
 import type { PaneView } from '../plugin/types/index.d.ts'
-import { codeView, selectableLines, type CodeLine } from './code-view.tsx'
-import { focusTarget, linesFor, progress, rankedParts, snippetOf, threadsFor } from './pane-model.ts'
+import { codeView } from './code-view.tsx'
 import { wakeAgent } from './bridge.ts'
 import { reviewService } from './services.ts'
 import { paneView, reviewRevision } from './state.ts'

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { parseDiff, type Review } from '@review-assistant/core'
-import { focusTarget, linesFor, progress, rankedParts, snippetOf, threadsFor } from './pane-model.ts'
+import { parseDiff } from './diff.ts'
+import type { Review } from './review.ts'
+import { focusTarget, linesFor, progress, rankedParts, snippetOf, threadsFor } from './review-view.ts'
 
 const review: Review = {
   branch: 'feat/x',
@@ -40,7 +41,7 @@ const files = parseDiff(
   ['diff --git a/src/a.ts b/src/a.ts', '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1,3 +1,3 @@', ' one', '-two', '+TWO', ' three', ''].join('\n'),
 )
 
-describe('pane model', () => {
+describe('review view', () => {
   it('counts reviewed parts and tests, and batchable threads', () => {
     expect(progress(review)).toEqual({ parts: { done: 1, total: 2 }, tests: { done: 0, total: 1 }, batchable: 1 })
   })

@@ -1,9 +1,11 @@
-import { batchableThreads, hunksOverlapping, type DiffFile, type LineRange, type Review } from '@review-assistant/core'
-import type { PaneFocus } from '../plugin/types/index.d.ts'
-import { hunkLines, type CodeLine } from './code-view.tsx'
+import { batchableThreads } from './batch.ts'
+import { hunkLines, hunksOverlapping, type CodeLine, type DiffFile } from './diff.ts'
+import type { LineRange, Review } from './review.ts'
 
+/** The entry a review UI shows in detail. */
+export type ReviewFocus = { kind: 'part' | 'test' | 'file'; id: string }
 
-/** What the pane shows in detail: a file, optionally narrowed to a range. */
+/** What a review UI shows in detail: a file, optionally narrowed to a range. */
 export type FocusTarget = { file: string; range?: LineRange; title: string; reviewed?: boolean }
 
 const CONTEXT_LINES = 3
@@ -19,7 +21,7 @@ export const progress = (review: Review) => ({
 export const rankedParts = (review: Review) => [...review.criticalParts].sort((a, b) => a.rank - b.rank)
 
 /** The focused entry, `undefined` once it left the review. */
-export const focusTarget = (review: Review, focus: PaneFocus | null): FocusTarget | undefined => {
+export const focusTarget = (review: Review, focus: ReviewFocus | null): FocusTarget | undefined => {
   if (!focus) return undefined
   if (focus.kind === 'part') {
     const part = review.criticalParts.find(candidate => candidate.id === focus.id)

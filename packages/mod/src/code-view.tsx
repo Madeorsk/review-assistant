@@ -1,17 +1,7 @@
-import { isSelected, type DiffHunk, type LineSelection } from '@review-assistant/core'
+import { isSelected, type CodeLine, type LineSelection } from '@review-assistant/core'
 import type { Ui } from './ui.ts'
 
-/** One drawn line. `line` is its head-side number: absent on a deleted line, which cannot be selected. */
-export type CodeLine = { kind: 'context' | 'add' | 'delete'; text: string; line?: number }
-
 const MAX_CHARS_PER_DRAWING = 100_000
-
-/** The lines of a diff hunk, in order. */
-export const hunkLines = (hunk: DiffHunk): CodeLine[] =>
-  hunk.lines.map(line => (line.type === 'delete' ? { kind: 'delete', text: line.text } : { kind: line.type, text: line.text, line: line.newLine }))
-
-/** Head-side line numbers a cursor can stand on. */
-export const selectableLines = (lines: readonly CodeLine[]) => lines.flatMap(line => (line.line === undefined ? [] : [line.line]))
 
 /** Splits lines into groups each drawable in one pass, a long line alone when it exceeds the limit by itself. */
 export const chunkLines = (lines: readonly CodeLine[], limit = MAX_CHARS_PER_DRAWING) => {

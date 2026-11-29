@@ -1,0 +1,63 @@
+.diff-view {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-x: auto;
+  user-select: none;
+}
+
+.diff-line {
+  display: flex;
+  white-space: pre;
+}
+
+.diff-line[data-line] {
+  cursor: pointer;
+}
+
+.diff-add {
+  background: var(--diff-add);
+}
+
+.diff-delete {
+  background: var(--diff-delete);
+}
+
+.diff-selected {
+  background: var(--selection);
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.diff-number {
+  width: 4em;
+  padding-right: 0.75em;
+  text-align: right;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.diff-sign {
+  width: 1.5em;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.diff-code {
+  font: inherit;
+}
+
+.diff-composer {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  white-space: normal;
+  user-select: text;
+}
+
+@media (prefers-color-scheme: dark) {
+  .diff-code span {
+    color: var(--shiki-dark) !important;
+  }
+}
