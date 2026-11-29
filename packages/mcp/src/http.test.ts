@@ -1,0 +1,162 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createGitRepo } from '@review-assistant/core/testing'
+import { startHttpServer } from './http.ts'
+import { createNodeService } from './services.ts'
+
+const closers: (() => Promise<void>)[] = []
+afterEach(async () => {
+  await Promise.all(closers.splice(0).map(close => close()))
+})
+
+const anchor = { file: 'a.ts', range: { start: 1, end: 1 }, snippet: 'two' }
+
+const setup = async (options: { webRoot?: string; port?: number } = {}) => {
+  const repo = createGitRepo()
+  repo.commit({ 'a.ts': 'one\n' })
+  repo.git('switch', '-q', '-c', 'feat/x')
+  repo.commit({ 'a.ts': 'two\n' })
+  const service = createNodeService(repo.dir)
+  const web = await startHttpServer(service, { port: options.port ?? 0, webRoot: options.webRoot })
+  closers.push(web.close)
+  const call = async (path: string, init?: { method?: string; body?: unknown }) => {
+    const response = await fetch(new URL(path, web.url), {
+      method: init?.method ?? 'GET',
+      headers: { 'content-type': 'application/json' },
+      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+    })
+    return { status: response.status, body: (await response.json()) as any }
+  }
+  return { repo, service, web, call }
+}
+
+describe('HTTP API', () => {
+  it('answers 404 with a hint when the branch has no review', async () => {
+    const { call } = await setup()
+    expect(await call('/api/review')).toMatchObject({ status: 404, body: { error: expect.stringContaining('/code-review-start') } })
+  })
+
+  it('serves the review with its diff', async () => {
+    const { call, service } = await setup()
+    await service.start()
+    const { status, body } = await call('/api/review')
+    expect(status).toBe(200)
+    expect(body.review.branch).toBe('feat/x')
+    expect(body.files.map((f: { path: string }) => f.path)).toEqual(['a.ts'])
+  })
+
+  it('serves a file at HEAD, or 404', async () => {
+    const { call, service } = await setup()
+    await service.start()
+    expect(await call('/api/file?path=a.ts')).toEqual({ status: 200, body: { text: 'two\n' } })
+    expect((await call('/api/file?path=nope.ts')).status).toBe(404)
+  })
+
+  it('opens a thread and runs it through reply, validate, apply now and solve', async () => {
+    const { call, service } = await setup()
+    await service.start()
+
+    const { status, body } = await call('/api/threads', { method: 'POST', body: { anchor, kind: 'live', text: 'why?' } })
+    expect(status).toBe(201)
+    const id = body.threadId
+
+    expect((await call(`/api/threads/${id}/reply`, { method: 'POST', body: { text: 'and?' } })).status).toBe(200)
+    await service.agent.propose(id, 'fix it')
+    expect((await call(`/api/threads/${id}/validate`, { method: 'POST' })).status).toBe(200)
+    expect((await call(`/api/threads/${id}/apply-now`, { method: 'POST', body: { applyNow: true } })).status).toBe(200)
+    expect((await call(`/api/threads/${id}/solve`, { method: 'POST', body: { text: 'thanks' } })).status).toBe(200)
+
+    const thread = (await service.read())!.threads[0]
+    expect(thread).toMatchObject({ status: 'solved', applyNow: true })
+    expect(thread.messages.map(m => m.text)).toEqual(['why?', 'and?', 'fix it', 'thanks'])
+  })
+
+  it('rejects an invalid body with 400', async () => {
+    const { call, service } = await setup()
+    await service.start()
+    const result = await call('/api/threads', { method: 'POST', body: { kind: 'urgent', text: '' } })
+    expect(result.status).toBe(400)
+    expect(result.body.error).toContain('anchor')
+  })
+
+  it('answers a refused transition with 409', async () => {
+    const { call, service } = await setup()
+    await service.start()
+    const { body } = await call('/api/threads', { method: 'POST', body: { anchor, kind: 'live', text: 'why?' } })
+    expect((await call(`/api/threads/${body.threadId}/validate`, { method: 'POST' })).status).toBe(409)
+  })
+
+  it('checks an entry as reviewed', async () => {
+    const { call, service } = await setup()
+    await service.start()
+    await service.setCriticalParts([{ file: 'a.ts', range: { start: 1, end: 1 }, rank: 1, reason: 'r' }])
+    const [{ id }] = (await service.read())!.criticalParts
+    expect((await call('/api/reviewed', { method: 'POST', body: { kind: 'part', id, reviewed: true } })).status).toBe(200)
+    expect((await service.read())!.criticalParts[0].reviewed).toBe(true)
+  })
+
+  it('submits a batch, or 409 when nothing is validated', async () => {
+    const { call, service } = await setup()
+    await service.start()
+    expect((await call('/api/batches', { method: 'POST' })).status).toBe(409)
+
+    const { threadId } = await service.user.comment({ anchor, kind: 'batched', text: 'later' })
+    await service.agent.propose(threadId, 'p')
+    await service.user.validate(threadId)
+    const { status, body } = await call('/api/batches', { method: 'POST' })
+    expect(status).toBe(201)
+    expect(body.batch.threadIds).toEqual([threadId])
+  })
+
+  it('streams a change event when the review file changes', async () => {
+    const { web, service } = await setup()
+    await service.start()
+    const response = await fetch(new URL('/api/events', web.url))
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let received = ''
+    const changed = (async () => {
+      while (!received.includes('event: change')) received += decoder.decode((await reader.read()).value)
+    })()
+    await service.user.comment({ anchor, kind: 'live', text: 'ping' })
+    await changed
+    await reader.cancel()
+    expect(received).toContain('event: change')
+  }, 5000)
+})
+
+describe('web UI hosting', () => {
+  it('serves the built web UI, falling back to index.html for app routes', async () => {
+    const webRoot = mkdtempSync(join(tmpdir(), 'review-web-'))
+    writeFileSync(join(webRoot, 'index.html'), '<div id="root"></div>')
+    writeFileSync(join(webRoot, 'app.js'), 'console.log(1)')
+    const { web } = await setup({ webRoot })
+
+    const index = await fetch(new URL('/', web.url))
+    expect(index.headers.get('content-type')).toContain('text/html')
+    expect(await index.text()).toBe('<div id="root"></div>')
+    expect((await fetch(new URL('/app.js', web.url))).headers.get('content-type')).toContain('javascript')
+    expect(await (await fetch(new URL('/threads/123', web.url))).text()).toBe('<div id="root"></div>')
+  })
+
+  it('says when the web UI is not built', async () => {
+    const { web } = await setup()
+    const response = await fetch(new URL('/', web.url))
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: 'Web UI not built' })
+  })
+
+  it('moves to the next port when the preferred one is taken', async () => {
+    const blocker = createServer()
+    const taken = await new Promise<number>(resolve => blocker.listen(0, '127.0.0.1', () => resolve((blocker.address() as { port: number }).port)))
+    closers.push(() => new Promise(resolve => blocker.close(() => resolve())))
+
+    const { web } = await setup({ port: taken })
+
+    expect(web.url).not.toBe(`http://127.0.0.1:${taken}/`)
+    expect(web.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/)
+  })
+})

@@ -1,0 +1,192 @@
+import { createReadStream } from 'node:fs'
+import { stat } from 'node:fs/promises'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { extname, join, normalize } from 'node:path'
+import { z } from 'zod'
+import { AnchorSchema, ReviewNotFoundError, type ReviewService } from '@review-assistant/core'
+
+const CHANGE_POLL_MS = 1000
+const MAX_BODY_BYTES = 1024 * 1024
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json',
+  '.wasm': 'application/wasm',
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+const CommentBody = z.object({ anchor: AnchorSchema, kind: z.enum(['live', 'batched']), applyNow: z.boolean().optional(), text: z.string().min(1) })
+const TextBody = z.object({ text: z.string().min(1) })
+const OptionalTextBody = z.object({ text: z.string().min(1).optional() })
+const ApplyNowBody = z.object({ applyNow: z.boolean() })
+const ReviewedBody = z.object({ kind: z.enum(['part', 'test']), id: z.string().min(1), reviewed: z.boolean() })
+
+const readJson = async (request: IncomingMessage) => {
+  let size = 0
+  const chunks: Buffer[] = []
+  for await (const chunk of request) {
+    size += chunk.length
+    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'Body too large')
+    chunks.push(chunk)
+  }
+  if (!chunks.length) return {}
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  } catch {
+    throw new HttpError(400, 'Body is not valid JSON')
+  }
+}
+
+const parse = <Schema extends z.ZodType>(schema: Schema, value: unknown): z.infer<Schema> => {
+  const result = schema.safeParse(value)
+  if (!result.success) throw new HttpError(400, z.prettifyError(result.error))
+  return result.data
+}
+
+const send = (response: ServerResponse, status: number, body: unknown) => {
+  response.writeHead(status, { 'content-type': 'application/json' })
+  response.end(JSON.stringify(body))
+}
+
+/**
+ * HTTP handler for the web UI: a JSON API over the review service, a server-sent event stream
+ * emitting `change` whenever the review file changes, and the built web UI from `webRoot`.
+ *
+ * Routes: `GET /api/review`, `GET /api/file?path=`, `GET /api/events`, `POST /api/threads`,
+ * `POST /api/threads/:id/{reply,validate,apply-now,solve}`, `POST /api/reviewed`, `POST /api/batches`.
+ * Call `close()` to stop the change polling.
+ */
+export const createHttpHandler = (service: ReviewService, options: { webRoot?: string } = {}) => {
+  const listeners = new Set<ServerResponse>()
+  let lastChange: number | undefined
+  const timer = setInterval(async () => {
+    if (!listeners.size) return
+    const changed = await service.changedAt().catch(() => undefined)
+    if (changed === lastChange) return
+    lastChange = changed
+    for (const listener of listeners) listener.write('event: change\ndata: {}\n\n')
+  }, CHANGE_POLL_MS)
+
+  const api = async (request: IncomingMessage, response: ServerResponse, url: URL) => {
+    const route = `${request.method} ${url.pathname}`
+    const thread = url.pathname.match(/^\/api\/threads\/([^/]+)\/(reply|validate|apply-now|solve)$/)
+
+    if (route === 'GET /api/review') {
+      const review = await service.read()
+      if (!review) throw new HttpError(404, 'No review for this branch. Run /code-review-start in Claude Code.')
+      return send(response, 200, { review, files: await service.readDiff() })
+    }
+    if (route === 'GET /api/file') {
+      const path = url.searchParams.get('path')
+      if (!path) throw new HttpError(400, 'Missing path')
+      return send(response, 200, { text: await service.readFileAtHead(path).catch(() => Promise.reject(new HttpError(404, `No file ${path} at HEAD`))) })
+    }
+    if (route === 'GET /api/events') {
+      response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
+      response.write(': connected\n\n')
+      listeners.add(response)
+      request.on('close', () => listeners.delete(response))
+      return
+    }
+    if (route === 'POST /api/threads') {
+      const body = parse(CommentBody, await readJson(request))
+      const { threadId } = await service.user.comment(body)
+      return send(response, 201, { threadId })
+    }
+    if (request.method === 'POST' && thread) {
+      const [, id, action] = thread
+      const body = await readJson(request)
+      if (action === 'reply') await service.user.reply(id, parse(TextBody, body).text)
+      if (action === 'validate') await service.user.validate(id)
+      if (action === 'apply-now') await service.user.setApplyNow(id, parse(ApplyNowBody, body).applyNow)
+      if (action === 'solve') await service.user.solve(id, parse(OptionalTextBody, body).text)
+      return send(response, 200, { ok: true })
+    }
+    if (route === 'POST /api/reviewed') {
+      const { kind, id, reviewed } = parse(ReviewedBody, await readJson(request))
+      await service.user.setReviewed({ kind, id }, reviewed)
+      return send(response, 200, { ok: true })
+    }
+    if (route === 'POST /api/batches') {
+      const { batch } = await service.user.submitBatch()
+      return send(response, 201, { batch })
+    }
+    throw new HttpError(404, `No route ${route}`)
+  }
+
+  const asset = async (response: ServerResponse, pathname: string) => {
+    if (!options.webRoot) throw new HttpError(404, 'Web UI not built')
+    const relative = normalize(pathname === '/' ? 'index.html' : pathname.slice(1))
+    if (relative.startsWith('..')) throw new HttpError(404, 'Not found')
+    let path = join(options.webRoot, relative)
+    const found = await stat(path).catch(() => undefined)
+    if (!found?.isFile()) path = join(options.webRoot, 'index.html')
+    if (!(await stat(path).catch(() => undefined))?.isFile()) throw new HttpError(404, 'Web UI not built')
+    response.writeHead(200, { 'content-type': MIME[extname(path)] ?? 'application/octet-stream' })
+    createReadStream(path).pipe(response)
+  }
+
+  const handle = async (request: IncomingMessage, response: ServerResponse) => {
+    const url = new URL(request.url ?? '/', 'http://localhost')
+    try {
+      if (url.pathname.startsWith('/api/')) await api(request, response, url)
+      else await asset(response, url.pathname)
+    } catch (error) {
+      if (error instanceof HttpError) return send(response, error.status, { error: error.message })
+      if (error instanceof ReviewNotFoundError) return send(response, 404, { error: error.message })
+      return send(response, 409, { error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  const close = () => {
+    clearInterval(timer)
+    for (const listener of listeners) listener.end()
+  }
+
+  return { handle, close }
+}
+
+/**
+ * Serves the web UI on 127.0.0.1, from `port` or the next free one among the following 20.
+ * Resolves the URL and a `close()` stopping everything.
+ */
+export const startHttpServer = async (service: ReviewService, options: { port: number; webRoot?: string }) => {
+  const handler = createHttpHandler(service, { webRoot: options.webRoot })
+  const server = createServer((request, response) => void handler.handle(request, response))
+  const listen = (port: number) =>
+    new Promise<number>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(port, '127.0.0.1', () => {
+        server.off('error', reject)
+        const address = server.address()
+        resolve(typeof address === 'object' && address ? address.port : port)
+      })
+    })
+  let port: number | undefined
+  for (let candidate = options.port; port === undefined; candidate++) {
+    try {
+      port = await listen(candidate)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || candidate >= options.port + 20 || options.port === 0) throw error
+    }
+  }
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    close: () =>
+      new Promise<void>(resolve => {
+        handler.close()
+        server.close(() => resolve())
+      }),
+  }
+}

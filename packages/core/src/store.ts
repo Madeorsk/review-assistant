@@ -44,6 +44,9 @@ export const rootedStorage = (storage: StoragePort, root: () => Promise<string>)
   }
 }
 
+/** Repo-relative path where a running web UI server writes `{ url, pid }`. */
+export const WEB_INFO_PATH = '.claude/code-review/web.json'
+
 /** Path of a branch's review file. Slashes in the branch name become subdirectories. */
 export const reviewPath = (branch: string) => `.claude/code-review/${branch}.json`
 
