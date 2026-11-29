@@ -5,7 +5,7 @@
   "scripts": {
     "build": "vite build",
     "typecheck": "tsc -p .",
-    "test": "vite build && claude plugin validate plugin && claude plugin test plugin"
+    "test": "vitest run && vite build && claude plugin validate plugin && claude plugin test plugin"
   },
   "devDependencies": {
     "vite": "8.4.0"
