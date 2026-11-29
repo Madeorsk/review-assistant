@@ -13,6 +13,8 @@ declare module 'claude-code' {
     'review-assistant': {
       view: Shaped<PaneView>
       revision: Shaped<number>
+      dispatched: Shaped<string[]>
+      busy: Shaped<boolean>
     }
   }
 }

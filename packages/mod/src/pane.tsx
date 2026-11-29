@@ -4,6 +4,7 @@ import { clickLine, initialSelection, moveCursor, selectedRange, toggleAnchor, t
 import type { PaneView } from '../plugin/types/index.d.ts'
 import { codeView, selectableLines, type CodeLine } from './code-view.tsx'
 import { focusTarget, linesFor, progress, rankedParts, snippetOf, threadsFor } from './pane-model.ts'
+import { wakeAgent } from './bridge.ts'
 import { reviewService } from './services.ts'
 import { paneView, reviewRevision } from './state.ts'
 import { composerView, threadView } from './thread-view.tsx'
@@ -33,6 +34,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
     try {
       await action()
       await refreshPane($)
+      await wakeAgent($)
     } catch (error) {
       $.ui.toast(error instanceof Error ? error.message : String(error))
     }

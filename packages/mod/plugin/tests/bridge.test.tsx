@@ -1,0 +1,114 @@
+import { describe, expect, mock, test } from 'claude-code/testing'
+import { capturePrompts, fakeRepo, REVIEW_PATH, startSession } from './support.ts'
+
+const at = '2026-11-28T10:00:00.000Z'
+
+const review = (threads: unknown[], batches: unknown[] = []) =>
+  JSON.stringify({
+    branch: 'feat/x',
+    base: 'base123',
+    head: 'head456',
+    criticalParts: [{ id: 'p1', file: 'src/a.ts', range: { start: 2, end: 2 }, rank: 1, reason: 'Uppercases', reviewed: false }],
+    tests: [],
+    nonCriticalFiles: [],
+    threads,
+    batches,
+    revision: 1,
+  })
+
+const question = {
+  id: 'q1',
+  anchor: { file: 'src/a.ts', range: { start: 2, end: 2 }, snippet: 'TWO' },
+  kind: 'live',
+  status: 'open',
+  applyNow: false,
+  autoApplied: false,
+  messages: [{ id: 'm1', author: 'user', text: 'Why uppercase?', at }],
+}
+
+const turn = { text: 'go', turnId: 'turn-1' }
+const ended = { answer: 'done', durationMs: 1, isAborted: false, turnId: 'turn-1', reason: 'answer' } as never
+
+describe('wake bridge', () => {
+  test('wakes the agent once when the review file gets a new user message', async ($, on) => {
+    const prompts = capturePrompts(on)
+    const clock = mock.clock(on)
+    const files = fakeRepo(on)
+    await startSession($, on)
+
+    files.set(REVIEW_PATH, review([question]))
+    await clock.advance(3000)
+    await clock.advance(3000)
+
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain('- q1 (live, open)')
+  })
+
+  test('waits for the running turn to end, then wakes', async ($, on) => {
+    const prompts = capturePrompts(on)
+    const clock = mock.clock(on)
+    const files = fakeRepo(on)
+    on('turn.start', () => ({ turnId: 'turn-1' }))
+    on('turn.complete', () => ({ text: 'done' }))
+    await startSession($, on)
+
+    await $.turn.start(turn)
+    files.set(REVIEW_PATH, review([question]))
+    await clock.advance(3000)
+    expect(prompts).toHaveLength(0)
+
+    await $.turn.complete(ended)
+    expect(prompts).toHaveLength(1)
+  })
+
+  test('ignores the end of a subagent turn while the main turn runs', async ($, on) => {
+    const prompts = capturePrompts(on)
+    const clock = mock.clock(on)
+    const files = fakeRepo(on)
+    on('turn.start', () => ({ turnId: 'turn-1' }))
+    on('turn.complete', () => ({ text: 'done' }))
+    await startSession($, on)
+
+    await $.turn.start(turn)
+    files.set(REVIEW_PATH, review([question]))
+    await $.turn.complete({ ...(ended as object), agentId: 'sub-1' } as never)
+    await clock.advance(3000)
+
+    expect(prompts).toHaveLength(0)
+  })
+
+  test('wakes the agent to fix a submitted batch', async ($, on) => {
+    const prompts = capturePrompts(on)
+    const clock = mock.clock(on)
+    const files = fakeRepo(on)
+    await startSession($, on)
+
+    const queued = { ...question, id: 'b1', kind: 'batched', status: 'validated', messages: [{ id: 'p', author: 'agent', text: 'fix', at }] }
+    files.set(REVIEW_PATH, review([queued], [{ id: 'batch-1', threadIds: ['b1'], submittedAt: at }]))
+    await clock.advance(3000)
+
+    expect(prompts[0]).toContain('review batch batch-1')
+  })
+
+  test('wakes the agent right away on a comment from the pane', async ($, on) => {
+    const prompts = capturePrompts(on)
+    mock.clock(on)
+    const files = fakeRepo(on)
+    files.set(REVIEW_PATH, review([]))
+    const ui = await $.ui.mount({
+      plugin: 'review-assistant',
+      surface: 'terminal',
+      component: 'Pane',
+      requestId: 'review-assistant',
+      props: { title: 'Review', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+    })
+
+    await ui.press({ key: 'part:p1' })
+    await ui.press({ key: 'comment' })
+    await ui.input({ key: 'composer:text', text: 'Rename it' })
+
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain('last user: "Rename it"')
+    await ui.unmount()
+  })
+})

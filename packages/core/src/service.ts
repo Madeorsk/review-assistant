@@ -79,6 +79,9 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     return git.diffFrom(review.base)
   }
 
+  /** Modification time of the branch's review file, `undefined` when there is none. */
+  const changedAt = async () => store.changedAt(await git.currentBranch())
+
   /** Text of a repo-relative file at HEAD. */
   const readFileAtHead = (path: string) => git.showAtHead(path)
 
@@ -137,7 +140,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     },
   }
 
-  return { read, readDiff, readFileAtHead, start, setCriticalParts, setTests, setNonCriticalFiles, agentQueue, agent, user }
+  return { read, readDiff, readFileAtHead, changedAt, start, setCriticalParts, setTests, setNonCriticalFiles, agentQueue, agent, user }
 }
 
 export type ReviewService = ReturnType<typeof createReviewService>

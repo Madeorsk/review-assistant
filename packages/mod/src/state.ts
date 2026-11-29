@@ -9,3 +9,9 @@ export const paneView = atom(
 
 /** Bumped whenever the review file may have changed, so the pane redraws. */
 export const reviewRevision = atom({ plugin: 'review-assistant', key: 'revision' } as const, 0, { shape: 'revision-1' })
+
+/** Keys of what the agent was already woken for. */
+export const dispatched = atom({ plugin: 'review-assistant', key: 'dispatched' } as const, [] as string[], { shape: 'dispatched-1' })
+
+/** Whether a main-conversation turn is running. */
+export const busy = atom({ plugin: 'review-assistant', key: 'busy' } as const, false, { shape: 'busy-1' })
