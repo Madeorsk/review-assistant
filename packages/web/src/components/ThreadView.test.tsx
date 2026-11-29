@@ -1,0 +1,107 @@
+import type { Thread } from '@review-assistant/core'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { Composer, ThreadView } from './ThreadView.tsx'
+
+const at = '2026-11-28T10:00:00.000Z'
+const aThread = (overrides: Partial<Thread> = {}): Thread => ({
+  id: 't1',
+  anchor: { file: 'src/a.ts', range: { start: 2, end: 3 }, snippet: 'const b = 3' },
+  kind: 'live',
+  status: 'proposed',
+  applyNow: false,
+  autoApplied: false,
+  messages: [
+    { id: 'm1', author: 'user', text: 'Why 3?', at },
+    { id: 'm2', author: 'agent', text: 'Make it 2.', at },
+  ],
+  ...overrides,
+})
+
+const handlers = () => ({ onReply: vi.fn(), onValidate: vi.fn(), onApplyNow: vi.fn(), onSolve: vi.fn() })
+
+describe('ThreadView', () => {
+  it('shows its anchor, badges and messages', () => {
+    render(<ThreadView thread={aThread({ applyNow: true })} {...handlers()} />)
+    expect(screen.getByText('src/a.ts:2-3')).toBeInTheDocument()
+    expect(screen.getByText('live')).toBeInTheDocument()
+    expect(screen.getByText('apply now')).toBeInTheDocument()
+    expect(screen.getByText('Why 3?')).toBeInTheDocument()
+    expect(screen.getByText('Make it 2.')).toBeInTheDocument()
+  })
+
+  it('replies, then clears the box, ignoring blank replies', async () => {
+    const props = handlers()
+    render(<ThreadView thread={aThread()} {...props} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(props.onReply).not.toHaveBeenCalled()
+    await userEvent.type(screen.getByLabelText('Reply'), 'Fine')
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(props.onReply).toHaveBeenCalledWith('Fine')
+    expect(screen.getByLabelText('Reply')).toHaveValue('')
+  })
+
+  it('validates a proposal, only while proposed', async () => {
+    const props = handlers()
+    const { rerender } = render(<ThreadView thread={aThread()} {...props} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Validate proposal' }))
+    expect(props.onValidate).toHaveBeenCalled()
+    rerender(<ThreadView thread={aThread({ status: 'open' })} {...props} />)
+    expect(screen.queryByRole('button', { name: 'Validate proposal' })).not.toBeInTheDocument()
+  })
+
+  it('toggles apply now on live threads only', async () => {
+    const props = handlers()
+    const { rerender } = render(<ThreadView thread={aThread()} {...props} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Apply now' }))
+    expect(props.onApplyNow).toHaveBeenCalledWith(true)
+    rerender(<ThreadView thread={aThread({ kind: 'batched' })} {...props} />)
+    expect(screen.queryByRole('button', { name: 'Apply now' })).not.toBeInTheDocument()
+  })
+
+  it('resolves', async () => {
+    const props = handlers()
+    render(<ThreadView thread={aThread()} {...props} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Resolve' }))
+    expect(props.onSolve).toHaveBeenCalled()
+  })
+
+  it('shows a solved thread read-only, with its original snippet', () => {
+    render(<ThreadView thread={aThread({ status: 'solved', autoApplied: true })} {...handlers()} />)
+    expect(screen.getByText('const b = 3')).toBeInTheDocument()
+    expect(screen.getByText('auto-applied')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Reply')).not.toBeInTheDocument()
+  })
+})
+
+describe('Composer', () => {
+  it('submits a live comment by default', async () => {
+    const onSubmit = vi.fn()
+    render(<Composer rangeLabel="src/a.ts:2-3" onSubmit={onSubmit} />)
+    await userEvent.type(screen.getByLabelText('Comment'), 'Rename')
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    expect(onSubmit).toHaveBeenCalledWith({ kind: 'live', applyNow: false, text: 'Rename' })
+  })
+
+  it('submits a live comment flagged apply now', async () => {
+    const onSubmit = vi.fn()
+    render(<Composer rangeLabel="src/a.ts:2-3" onSubmit={onSubmit} />)
+    await userEvent.click(screen.getByLabelText('Apply now'))
+    await userEvent.type(screen.getByLabelText('Comment'), 'Typo')
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    expect(onSubmit).toHaveBeenCalledWith({ kind: 'live', applyNow: true, text: 'Typo' })
+  })
+
+  it('submits a batched comment, never with apply now', async () => {
+    const onSubmit = vi.fn()
+    render(<Composer rangeLabel="src/a.ts:2-3" onSubmit={onSubmit} />)
+    await userEvent.click(screen.getByLabelText('Apply now'))
+    await userEvent.click(screen.getByLabelText('Batched: fixed with the batch'))
+    expect(screen.queryByLabelText('Apply now')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Comment'), 'Later')
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }))
+    expect(onSubmit).toHaveBeenCalledWith({ kind: 'batched', applyNow: false, text: 'Later' })
+  })
+})
