@@ -1,0 +1,185 @@
+import { parseDiff, type Review } from '@review-assistant/core'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ReviewPage } from './ReviewPage.tsx'
+
+const at = '2026-11-28T10:00:00.000Z'
+
+const aReview = (overrides: Partial<Review> = {}): Review => ({
+  branch: 'feat/x',
+  base: 'base123',
+  head: 'head456',
+  criticalParts: [
+    { id: 'p2', file: 'src/a.ts', range: { start: 3, end: 3 }, rank: 2, reason: 'Exports both', reviewed: true },
+    { id: 'p1', file: 'src/a.ts', range: { start: 2, end: 2 }, symbol: 'b', rank: 1, reason: 'Changes b', reviewed: false },
+  ],
+  tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 1, end: 1 }, title: 'b is 3', summary: 'Pins new value', reviewed: false }],
+  nonCriticalFiles: ['README.md'],
+  threads: [],
+  batches: [],
+  revision: 1,
+  ...overrides,
+})
+
+const files = parseDiff(
+  ['diff --git a/src/a.ts b/src/a.ts', '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1,3 +1,3 @@', ' const a = 1', '-const b = 2', '+const b = 3', ' export { a, b }', ''].join(
+    '\n',
+  ),
+)
+
+let review: Review | undefined
+let requests: { method: string; path: string; body: unknown }[]
+let eventSource: { listeners: Record<string, () => void>; close: () => void }
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+beforeEach(() => {
+  review = aReview()
+  requests = []
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined
+    requests.push({ method, path: input, body })
+    if (input === '/api/review') return review ? json(200, { review, files }) : json(404, { error: 'No review for this branch. Run /code-review-start in Claude Code.' })
+    if (input.startsWith('/api/file')) return json(200, { text: 'it("b is 3", () => expect(b).toBe(3))\n' })
+    if (input === '/api/batches' && !review?.threads.some(t => t.status === 'validated')) return json(409, { error: 'No validated batched thread to submit' })
+    return json(200, { ok: true })
+  })
+  vi.stubGlobal(
+    'EventSource',
+    class {
+      listeners: Record<string, () => void> = {}
+      constructor() {
+        eventSource = this
+      }
+      addEventListener(name: string, listener: () => void) {
+        this.listeners[name] = listener
+      }
+      close() {}
+    },
+  )
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+const posts = () => requests.filter(request => request.method === 'POST')
+const row = (text: string) => screen.getAllByRole('row').find(element => element.querySelector('code')?.textContent === text)!
+
+describe('ReviewPage', () => {
+  it('hints at /code-review-start when the branch has no review', async () => {
+    review = undefined
+    render(<ReviewPage />)
+    expect(await screen.findByText(/Run \/code-review-start/)).toBeInTheDocument()
+  })
+
+  it('lists ranked parts, tests, progress, and collapsed non-critical files', async () => {
+    render(<ReviewPage />)
+    expect(await screen.findByText('parts 1/2 · tests 0/1')).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: 'Review entries' })
+    const parts = within(nav).getAllByRole('button').map(button => button.textContent)
+    expect(parts[0]).toContain('☐ #1 b')
+    expect(parts[1]).toContain('☑ #2 src/a.ts')
+    expect(within(nav).getByText('Pins new value')).toBeInTheDocument()
+    expect(within(nav).queryByText('README.md')).not.toBeInTheDocument()
+
+    await userEvent.click(within(nav).getByRole('button', { name: /Non-critical files \(1\)/ }))
+    expect(within(nav).getByText('README.md')).toBeInTheDocument()
+  })
+
+  it('shows the focused part code and checks it as reviewed', async () => {
+    render(<ReviewPage />)
+    await userEvent.click(await screen.findByRole('button', { name: /#1 b/ }))
+    expect(row('const b = 3')).toBeDefined()
+
+    await userEvent.click(screen.getByLabelText('Reviewed'))
+
+    expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { kind: 'part', id: 'p1', reviewed: true } }])
+  })
+
+  it('opens a thread on the selected lines with their snippet', async () => {
+    render(<ReviewPage />)
+    await userEvent.click(await screen.findByRole('button', { name: /#1 b/ }))
+    fireEvent.mouseDown(row('const b = 3'))
+    fireEvent.mouseUp(window)
+
+    await userEvent.click(screen.getByLabelText('Apply now'))
+    await userEvent.type(screen.getByLabelText('Comment'), 'Why 3?')
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }))
+
+    expect(posts()).toEqual([
+      {
+        method: 'POST',
+        path: '/api/threads',
+        body: { anchor: { file: 'src/a.ts', range: { start: 2, end: 2 }, snippet: 'const b = 3' }, kind: 'live', applyNow: true, text: 'Why 3?' },
+      },
+    ])
+    await waitFor(() => expect(screen.queryByLabelText('Comment')).not.toBeInTheDocument())
+  })
+
+  it('shows a related test from the file at HEAD when no hunk covers it', async () => {
+    render(<ReviewPage />)
+    await userEvent.click(await screen.findByRole('button', { name: /b is 3/ }))
+    await waitFor(() => expect(row('it("b is 3", () => expect(b).toBe(3))')).toBeDefined())
+  })
+
+  it('validates a proposal and submits the batch', async () => {
+    review = aReview({
+      threads: [
+        {
+          id: 'th1',
+          anchor: { file: 'src/a.ts', range: { start: 2, end: 2 }, snippet: 'const b = 3' },
+          kind: 'batched',
+          status: 'proposed',
+          applyNow: false,
+          autoApplied: false,
+          messages: [{ id: 'm1', author: 'agent', text: 'Make it 2.', at }],
+        },
+      ],
+    })
+    render(<ReviewPage />)
+    await userEvent.click(await screen.findByRole('button', { name: /#1 b/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Validate proposal' }))
+    expect(posts().at(-1)).toMatchObject({ path: '/api/threads/th1/validate' })
+
+    review = { ...review, threads: review.threads.map(t => ({ ...t, status: 'validated' as const })) }
+    await act(async () => eventSource.listeners.change())
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit batch (1)' }))
+    expect(posts().at(-1)).toMatchObject({ path: '/api/batches' })
+  })
+
+  it('reloads the review when the server reports a change', async () => {
+    render(<ReviewPage />)
+    await screen.findByText('parts 1/2 · tests 0/1')
+    review = aReview({ criticalParts: aReview().criticalParts.map(part => ({ ...part, reviewed: true })) })
+    await act(async () => eventSource.listeners.change())
+    expect(await screen.findByText('parts 2/2 · tests 0/1')).toBeInTheDocument()
+  })
+
+  it('shows a refused action', async () => {
+    review = aReview({
+      threads: [
+        {
+          id: 'th1',
+          anchor: { file: 'src/a.ts', range: { start: 2, end: 2 }, snippet: '' },
+          kind: 'batched',
+          status: 'validated',
+          applyNow: false,
+          autoApplied: false,
+          messages: [],
+        },
+      ],
+    })
+    render(<ReviewPage />)
+    review = aReview()
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit batch (1)' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('No validated batched thread to submit')
+  })
+
+  it('tells that live comments need the Claude Code mod', async () => {
+    render(<ReviewPage />)
+    expect(await screen.findByText(/only while the Claude Code mod runs/)).toBeInTheDocument()
+  })
+})

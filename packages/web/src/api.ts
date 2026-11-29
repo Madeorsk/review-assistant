@@ -1,0 +1,67 @@
+import type { Anchor, DiffFile, Review, Thread } from '@review-assistant/core'
+import { useCallback, useEffect, useState } from 'react'
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+const call = async <Result,>(path: string, init?: { method?: string; body?: unknown }): Promise<Result> => {
+  const response = await fetch(path, {
+    method: init?.method ?? 'GET',
+    headers: init?.body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+  })
+  const body = await response.json().catch(() => ({}))
+  if (!response.ok) throw new ApiError(response.status, body.error ?? response.statusText)
+  return body
+}
+
+const post = (path: string, body?: unknown) => call(path, { method: 'POST', body })
+
+/** The review server's HTTP API, served from the same origin as the page. */
+export const api = {
+  review: () => call<{ review: Review; files: DiffFile[] }>('/api/review'),
+  file: (path: string) => call<{ text: string }>(`/api/file?path=${encodeURIComponent(path)}`).then(result => result.text),
+  comment: (input: { anchor: Anchor; kind: Thread['kind']; applyNow: boolean; text: string }) => post('/api/threads', input),
+  reply: (threadId: string, text: string) => post(`/api/threads/${threadId}/reply`, { text }),
+  validate: (threadId: string) => post(`/api/threads/${threadId}/validate`),
+  setApplyNow: (threadId: string, applyNow: boolean) => post(`/api/threads/${threadId}/apply-now`, { applyNow }),
+  solve: (threadId: string) => post(`/api/threads/${threadId}/solve`),
+  setReviewed: (kind: 'part' | 'test', id: string, reviewed: boolean) => post('/api/reviewed', { kind, id, reviewed }),
+  submitBatch: () => post('/api/batches'),
+}
+
+export type ReviewState =
+  | { status: 'loading' }
+  | { status: 'missing'; message: string }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; review: Review; files: DiffFile[] }
+
+/**
+ * The branch review, reloaded whenever the server reports a change of the review file.
+ * `reload()` fetches it again at once, e.g. after an action.
+ */
+export const useReview = () => {
+  const [state, setState] = useState<ReviewState>({ status: 'loading' })
+  const reload = useCallback(async () => {
+    try {
+      const { review, files } = await api.review()
+      setState({ status: 'ready', review, files })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setState(error instanceof ApiError && error.status === 404 ? { status: 'missing', message } : { status: 'error', message })
+    }
+  }, [])
+  useEffect(() => {
+    void reload()
+    const events = new EventSource('/api/events')
+    events.addEventListener('change', () => void reload())
+    return () => events.close()
+  }, [reload])
+  return { state, reload }
+}
