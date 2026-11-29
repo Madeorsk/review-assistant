@@ -27,7 +27,15 @@ importers:
 
   packages/mcp: {}
 
-  packages/mod: {}
+  packages/mod:
+    dependencies:
+      '@review-assistant/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      vite:
+        specifier: 8.4.0
+        version: 8.4.0(@types/node@26.6.11)
 
   packages/web: {}
 

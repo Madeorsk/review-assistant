@@ -3,7 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "vite build",
     "typecheck": "tsc -p .",
-    "test": "vitest run --passWithNoTests"
+    "test": "vite build && claude plugin validate plugin && claude plugin test plugin"
+  },
+  "devDependencies": {
+    "vite": "8.4.0"
+  },
+  "dependencies": {
+    "@review-assistant/core": "workspace:*"
   }
 }
