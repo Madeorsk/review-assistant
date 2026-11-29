@@ -15,6 +15,7 @@ declare module 'claude-code' {
       revision: Shaped<number>
       dispatched: Shaped<string[]>
       busy: Shaped<boolean>
+      webUrl: Shaped<string | null>
     }
   }
 }

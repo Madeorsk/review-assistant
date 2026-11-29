@@ -15,3 +15,6 @@ export const dispatched = atom({ plugin: 'review-assistant', key: 'dispatched' }
 
 /** Whether a main-conversation turn is running. */
 export const busy = atom({ plugin: 'review-assistant', key: 'busy' } as const, false, { shape: 'busy-1' })
+
+/** URL of the web server the mod started for this session, `null` while none runs. */
+export const webUrl = atom({ plugin: 'review-assistant', key: 'webUrl' } as const, null as string | null, { shape: 'web-url-1' })

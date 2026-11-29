@@ -19,8 +19,8 @@ import {
 import type { PaneView } from '../plugin/types/index.d.ts'
 import { codeView } from './code-view.tsx'
 import { wakeAgent } from './bridge.ts'
-import { readWebUrl, reviewService } from './services.ts'
-import { paneView, reviewRevision } from './state.ts'
+import { reviewService } from './services.ts'
+import { paneView, reviewRevision, webUrl as webUrlAtom } from './state.ts'
 import { composerView, threadView } from './thread-view.tsx'
 
 /** Opens the review pane, focused so its hotkeys work at once. */
@@ -65,7 +65,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
   if (!review) return <Text dimColor>No review for this branch. Run /code-review-start to build one.</Text>
 
   const stats = progress(review)
-  const webUrl = await readWebUrl($)
+  const webUrl = await read($, webUrlAtom)
   const header = (
     <Box key="header" flexDirection="row" gap={2}>
       <Text weight="bold">{review.branch}</Text>
