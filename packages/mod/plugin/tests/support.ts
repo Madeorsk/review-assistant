@@ -48,3 +48,30 @@ export const REVIEW_PATH = '/repo/.claude/code-review/feat/x.json'
 /** Calls one of the mod's agent tools by its short name, as the model would. */
 export const callTool = ($: Parameters<TestBody>[0], name: string, input: Record<string, unknown> = {}) =>
   $.tool.call({ tool: `mcp__review-assistant__${name}`, ...input } as never)
+
+/** Starts a session with the engine's registrations answered. Returns the registered tools and commands. */
+export const startSession = async ($: Parameters<TestBody>[0], on: On) => {
+  const tools: { name: string; isDeferred?: boolean; inputSchema: Record<string, unknown> }[] = []
+  const commands: { name: string; argumentHint?: string }[] = []
+  on('tool.register', (_, e) => {
+    tools.push(e)
+    return { value: { tool: `mcp__review-assistant__${e.name}` } }
+  })
+  on('command.register', (_, e) => {
+    commands.push(e)
+    return { value: { command: e.name } }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  return { tools, commands }
+}
+
+/** Captures the prompts the mod submits, each starting a turn. */
+export const capturePrompts = (on: On) => {
+  const prompts: string[] = []
+  on('prompt.submit', (_, e) => {
+    prompts.push(e.text)
+    return { text: e.text }
+  })
+  return prompts
+}

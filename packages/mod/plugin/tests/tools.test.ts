@@ -1,21 +1,11 @@
 import { describe, expect, test } from 'claude-code/testing'
-import { callTool, fakeRepo, REVIEW_PATH } from './support.ts'
-
-const TOOL = 'mcp__review-assistant__'
+import { callTool, fakeRepo, REVIEW_PATH, startSession } from './support.ts'
 
 describe('agent tools', () => {
   test('are registered on session start with their schema in front', async ($, on) => {
-    const registered: { name: string; isDeferred?: boolean; inputSchema: Record<string, unknown> }[] = []
-    on('tool.register', (_, e) => {
-      registered.push(e)
-      return { value: { tool: TOOL + e.name } }
-    })
-    on('session.start', (_, e) => ({ cwd: e.cwd }))
-
-    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-
-    expect(registered.map(tool => tool.name)).toEqual(expect.arrayContaining(['start_review', 'list_agent_queue', 'propose_fix', 'solve_thread']))
-    for (const tool of registered) {
+    const { tools } = await startSession($, on)
+    expect(tools.map(tool => tool.name)).toEqual(expect.arrayContaining(['start_review', 'list_agent_queue', 'propose_fix', 'solve_thread']))
+    for (const tool of tools) {
       expect(tool.isDeferred).toBe(false)
       expect(tool.inputSchema).toMatchObject({ type: 'object' })
     }
