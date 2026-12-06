@@ -222,6 +222,19 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
               {index === active ? code : null}
             </Box>
           ))}
+          {point.steps?.length ? <Text weight="bold">Walkthrough</Text> : null}
+          {(point.steps ?? []).map((step, index) => (
+            <Button
+              key={`step:${index}`}
+              plain
+              onPress={() =>
+                setView(v => ({ ...v, focus: { ...focus, chunk: step.chunk }, selection: { anchor: step.lines.start, cursor: step.lines.end }, composer: null }))
+              }
+            >
+              {`${index + 1}. `}
+              <Text dimColor>{step.text}</Text>
+            </Button>
+          ))}
         </Box>
       ) : (
         <Box flexDirection="column">

@@ -114,6 +114,29 @@ describe('review pane', () => {
       await ui.unmount()
     })
 
+    test(`lists a point's walkthrough steps, a step showing its chunk with its lines selected, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      const chunks = [
+        { file: 'src/a.ts', range: { start: 1, end: 3 }, note: 'Uppercases the value' },
+        { file: 'src/a.test.ts', range: { start: 1, end: 3 }, note: 'Pins it' },
+      ]
+      const steps = [
+        { text: 'two becomes TWO', chunk: 0, lines: { start: 2, end: 2 } },
+        { text: 'the test expects TWO', chunk: 1, lines: { start: 2, end: 3 } },
+      ]
+      files.set(REVIEW_PATH, review({ points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'e', chunks, steps, reviewed: false }] }))
+      const ui = await $.ui.mount({ ...PANE, surface })
+
+      await ui.press({ key: 'point:p1' })
+      expect((await ui.find({ key: 'step:1' }))?.text).toContain('2. the test expects TWO')
+
+      await ui.press({ key: 'step:1' })
+      expect((await ui.find({ key: 'chunk:1' }))?.text).toContain('▾ 2/2 src/a.test.ts:1-3')
+      expect((await ui.find({ key: 'line:2' }))?.text).toContain('┃')
+      expect((await ui.find({ key: 'line:3' }))?.text).toContain('▶')
+      await ui.unmount()
+    })
+
     test(`challenges a focused test in a thread on it, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review())
