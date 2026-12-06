@@ -47,17 +47,19 @@ const ChunkCard = ({
       aria-label={`Chunk ${step} of ${total}: ${label}`}
       className={cn('grid gap-2 rounded-xl border bg-card p-3 transition-shadow', highlight && 'ring-2 ring-amber-400/60')}
     >
-      <header className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <span className="rounded-full border px-2 font-mono text-[11px] text-muted-foreground">{`${step}/${total}`}</span>
-        <h3 className="text-base font-semibold tracking-tight">{chunk.title}</h3>
-        {isUnchangedChunk(files, chunk) ? <span className="rounded-full bg-muted px-2 text-[11px] text-muted-foreground">context</span> : null}
-        {openInEditor ? (
-          <span className="ml-auto">
-            <OpenInEditor file={chunk.file} line={chunk.range.start} />
-          </span>
-        ) : null}
-        <span className="basis-full font-mono text-xs text-muted-foreground">{label}</span>
-        <p className="basis-full text-sm text-muted-foreground">{chunk.note}</p>
+      <header className="grid gap-1">
+        <div className="flex items-center gap-2.5">
+          <span className="rounded-full border px-2 font-mono text-[11px] leading-5 text-muted-foreground">{`${step}/${total}`}</span>
+          <h3 className="text-base leading-6 font-semibold tracking-tight">{chunk.title}</h3>
+          {isUnchangedChunk(files, chunk) ? <span className="rounded-full bg-muted px-2 text-[11px] leading-5 text-muted-foreground">context</span> : null}
+          {openInEditor ? (
+            <span className="ml-auto">
+              <OpenInEditor file={chunk.file} line={chunk.range.start} />
+            </span>
+          ) : null}
+        </div>
+        <span className="font-mono text-xs text-muted-foreground">{label}</span>
+        <p className="text-sm text-muted-foreground">{chunk.note}</p>
       </header>
       {text === undefined ? null : (
         <CommentableCode
