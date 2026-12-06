@@ -1,9 +1,11 @@
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { extname, join, normalize } from 'node:path'
+import { extname, isAbsolute, join, normalize } from 'node:path'
 import { z } from 'zod'
 import { AnchorSchema, ReviewNotFoundError, type ReviewService } from '@review-assistant/core'
+import { isLocalHost } from './host.ts'
+import { attachLspRelay } from './lsp.ts'
 
 const CHANGE_POLL_MS = 1000
 const MAX_BODY_BYTES = 1024 * 1024
@@ -56,11 +58,8 @@ const parse = <Schema extends z.ZodType>(schema: Schema, value: unknown): z.infe
   return result.data
 }
 
-/** True when the `Host` header names 127.0.0.1 or localhost on the port the request came in on. */
-export const isLocalHost = (request: IncomingMessage) => {
-  const port = request.socket.localPort
-  return request.headers.host === `127.0.0.1:${port}` || request.headers.host === `localhost:${port}`
-}
+/** True for a path inside the repo, relative to its root. */
+const isRepoPath = (path: string) => !isAbsolute(path) && !path.includes('\0') && !normalize(path).startsWith('..')
 
 const isJson = (request: IncomingMessage) => request.headers['content-type']?.split(';')[0].trim().toLowerCase() === 'application/json'
 
@@ -73,7 +72,7 @@ const send = (response: ServerResponse, status: number, body: unknown) => {
  * HTTP handler for the web UI: a JSON API over the review service, a server-sent event stream
  * emitting `change` whenever the review file changes, and the built web UI from `webRoot`.
  *
- * Routes: `GET /api/review`, `GET /api/file?path=`, `GET /api/events`, `POST /api/threads`,
+ * Routes: `GET /api/review`, `GET /api/file?path=[&at=base]`, `GET /api/events`, `POST /api/threads`,
  * `POST /api/threads/:id/{reply,validate,apply-now,solve}`, `POST /api/reviewed`, `POST /api/tests/:id/{verdict,challenge}`, `POST /api/batches`.
  * Call `close()` to stop the change polling.
  */
@@ -101,7 +100,12 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
     if (route === 'GET /api/file') {
       const path = url.searchParams.get('path')
       if (!path) throw new HttpError(400, 'Missing path')
-      return send(response, 200, { text: await service.readFileAtHead(path).catch(() => Promise.reject(new HttpError(404, `No file ${path} at HEAD`))) })
+      if (!isRepoPath(path)) throw new HttpError(400, 'Path must be relative to the repo root')
+      const atBase = url.searchParams.get('at') === 'base'
+      const text = await (atBase ? service.readFileAtBase(path) : service.readFileAtHead(path)).catch(error =>
+        Promise.reject(error instanceof ReviewNotFoundError ? error : new HttpError(404, `No file ${path} at ${atBase ? 'the review base' : 'HEAD'}`)),
+      )
+      return send(response, 200, { text })
     }
     if (route === 'GET /api/events') {
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
@@ -182,11 +186,16 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
 
 /**
  * Serves the web UI on 127.0.0.1, from `port` or the next free one among the following 20.
+ * With `lsp`, also relays WebSocket `/lsp` to the language server `lsp.command` started in `lsp.cwd`; see `attachLspRelay`.
  * Resolves the URL and a `close()` stopping everything.
  */
-export const startHttpServer = async (service: ReviewService, options: { port: number; webRoot?: string }) => {
+export const startHttpServer = async (
+  service: ReviewService,
+  options: { port: number; webRoot?: string; lsp?: { cwd: string; command: string[] | undefined } },
+) => {
   const handler = createHttpHandler(service, { webRoot: options.webRoot })
   const server = createServer((request, response) => void handler.handle(request, response))
+  const relay = options.lsp && attachLspRelay(server, options.lsp)
   const listen = (port: number) =>
     new Promise<number>((resolve, reject) => {
       server.once('error', reject)
@@ -209,6 +218,7 @@ export const startHttpServer = async (service: ReviewService, options: { port: n
     close: () =>
       new Promise<void>(resolve => {
         handler.close()
+        relay?.close()
         server.close(() => resolve())
       }),
   }

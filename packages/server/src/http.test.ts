@@ -56,6 +56,20 @@ describe('HTTP API', () => {
     expect((await call('/api/file?path=nope.ts')).status).toBe(404)
   })
 
+  it('serves a file at the review base, or 404 when the base lacks it', async () => {
+    const { call, service, repo } = await setup()
+    await service.start()
+    expect(await call('/api/file?path=a.ts&at=base')).toEqual({ status: 200, body: { text: 'one\n' } })
+    repo.commit({ 'b.ts': 'new\n' })
+    expect((await call('/api/file?path=b.ts&at=base')).status).toBe(404)
+  })
+
+  it.each(['../secret.txt', '/etc/passwd', 'a/../../x'])('refuses the path %s outside the repo', async path => {
+    const { call, service } = await setup()
+    await service.start()
+    expect((await call(`/api/file?path=${encodeURIComponent(path)}`)).status).toBe(400)
+  })
+
   it('opens a thread and runs it through reply, validate, apply now and solve', async () => {
     const { call, service } = await setup()
     await service.start()

@@ -88,6 +88,13 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
   /** Text of a repo-relative file at HEAD. */
   const readFileAtHead = (path: string) => git.showAtHead(path)
 
+  /** Text of a repo-relative file at the review's base. Throws `ReviewNotFoundError` when the branch has no review. */
+  const readFileAtBase = async (path: string) => {
+    const review = await read()
+    if (!review) throw new ReviewNotFoundError(await git.currentBranch())
+    return git.showAt(review.base, path)
+  }
+
   /** What the agent has to act on: threads awaiting an answer, live threads ready to fix, pending batches with their threads. */
   const agentQueue = async () => {
     const review = await read()
@@ -168,7 +175,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     },
   }
 
-  return { read, readDiff, readFileAtHead, changedAt, start, setReviewPoints, setTests, setNonCriticalFiles, agentQueue, agent, user }
+  return { read, readDiff, readFileAtHead, readFileAtBase, changedAt, start, setReviewPoints, setTests, setNonCriticalFiles, agentQueue, agent, user }
 }
 
 export type ReviewService = ReturnType<typeof createReviewService>

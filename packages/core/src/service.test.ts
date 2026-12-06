@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EmptyBatchError } from './batch.ts'
 import { UnknownEntryError } from './review.ts'
+import { ReviewNotFoundError } from './store.ts'
 import { setupService } from './testing/service-setup.ts'
 import { ThreadTransitionError } from './thread.ts'
 
@@ -101,6 +102,18 @@ describe('review service user actions', () => {
     await service.start()
     expect((await service.readDiff()).map(f => f.path)).toEqual(['a.ts', 'b.test.ts'])
     expect(await service.readFileAtHead('a.ts')).toBe('one\nTWO\nthree\n')
+  })
+
+  it('reads a file at the review base, and fails on a file the base lacks', async () => {
+    const { service } = setupService()
+    await service.start()
+    expect(await service.readFileAtBase('a.ts')).toBe('one\ntwo\nthree\n')
+    await expect(service.readFileAtBase('b.test.ts')).rejects.toThrow()
+  })
+
+  it('refuses to read a base file without a review', async () => {
+    const { service } = setupService()
+    await expect(service.readFileAtBase('a.ts')).rejects.toBeInstanceOf(ReviewNotFoundError)
   })
 
   it('lets the user resolve an answered question', async () => {

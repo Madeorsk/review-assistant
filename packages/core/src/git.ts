@@ -67,10 +67,13 @@ export const createGitReader = (process: ProcessPort) => {
     return { branch, base, head: head.trim(), files: await diffFrom(base) }
   }
 
-  /** Content of a repo-relative file at HEAD. Throws `GitError` when HEAD has no such file. */
-  const showAtHead = (path: string) => git('show', `HEAD:${path}`)
+  /** Content of a repo-relative file at a commit. Throws `GitError` when the commit has no such file. */
+  const showAt = (ref: string, path: string) => git('show', `${ref}:${path}`)
 
-  return { currentBranch, resolveBase, repoRoot, readBranchDiff, diffFrom, showAtHead }
+  /** Content of a repo-relative file at HEAD. Throws `GitError` when HEAD has no such file. */
+  const showAtHead = (path: string) => showAt('HEAD', path)
+
+  return { currentBranch, resolveBase, repoRoot, readBranchDiff, diffFrom, showAt, showAtHead }
 }
 
 export type GitReader = ReturnType<typeof createGitReader>
