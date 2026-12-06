@@ -40,6 +40,12 @@ describe('agent prompts', () => {
     expect(prompt).toContain('only when it adds to the title')
   })
 
+  it('ask to teach the change, not summarize it', () => {
+    const prompt = reviewStartPrompt()
+    expect(prompt).toContain('understanding everything about this code')
+    expect(prompt).toContain('teaches what changes, why, and how it works')
+  })
+
   it('ask for a safe SVG diagram and walkthrough steps only when a flow is worth seeing', () => {
     const prompt = reviewStartPrompt()
     expect(prompt).toContain('flow worth seeing')

@@ -13,14 +13,15 @@ const describeThread = (thread: Thread) => {
 export const reviewStartPrompt = (base?: string) =>
   [
     'Build the code review of the checked-out branch with the review-assistant tools. Do not change any code.',
+    'The reviewer must come out understanding everything about this code, not just approving it: teach, do not summarize.',
     '',
     `1. Call start_review${base ? ` with base "${base}"` : ''}. It returns the review and the changed files.`,
     '2. Read the diff of the branch: `git diff <base>..HEAD`, base and head as start_review returned them.',
     '3. Split the change into review points, one concern each, so a reader understands the change point after point.',
     '   Rank them in that reading order: what the rest builds on first.',
-    '   Each point: a short title, a short explanation of what changes and why, then its chunks.',
+    '   Each point: a short title, an explanation that teaches what changes, why, and how it works, then its chunks.',
     '   Chunks: as small as possible, never a whole file, ordered by the flow of the code (caller before callee, data before use).',
-    '   Each chunk: file, head-side line range, and a note on its role in the point.',
+    '   Each chunk: file, head-side line range, and a note explaining its role in the point and anything non-obvious in it.',
     '   A chunk may show unchanged code when the point needs it as context.',
     '   When a point has a flow worth seeing (calls across files, data moving, state changes), add a diagram and walkthrough steps:',
     '   - diagram: SVG with a viewBox, no script or event attributes, colors from currentColor; an id on each node and edge.',
