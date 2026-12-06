@@ -20,6 +20,8 @@ type Props = {
   className?: string
   /** Runs a server action, then reloads the review. */
   act: (action: () => Promise<unknown>) => void
+  /** Lines lit as the active walkthrough step. */
+  highlight?: LineRange
   /** Each new value selects the shown lines and puts the cursor in the comment box. */
   commentSignal?: number
 }
@@ -27,7 +29,7 @@ type Props = {
 const overlaps = (a: LineRange, b: LineRange) => a.start <= b.end && a.end >= b.start
 
 /** A code view where selected lines open a floating comment composer and threads show under the lines they are anchored on. */
-export const CommentableCode = ({ review, file, text, hunks, range, extensions, onView, className, act, commentSignal }: Props) => {
+export const CommentableCode = ({ review, file, text, hunks, range, extensions, onView, className, act, commentSignal, highlight }: Props) => {
   const [selection, setSelection] = useState<LineRange>()
   const [focusComposer, setFocusComposer] = useState(false)
   const lines = text.split('\n')
@@ -91,6 +93,7 @@ export const CommentableCode = ({ review, file, text, hunks, range, extensions, 
       }}
       blocks={blocks}
       popover={popover}
+      highlight={highlight}
       extensions={extensions}
       onView={onView}
       className={className}

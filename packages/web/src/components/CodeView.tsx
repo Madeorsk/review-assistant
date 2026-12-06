@@ -1,11 +1,11 @@
 import type { DiffHunk, LineRange } from '@review-assistant/core'
 import { javascript } from '@codemirror/lang-javascript'
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, type Extension, type StateEffect } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, lineNumbers } from '@codemirror/view'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/utils'
-import { blockSlots, codeViewTheme, gitDiff, hiddenAround, hiddenLines, popoverSlot, selectedLines, setBlocks, setPopover } from './code-extensions.ts'
+import { blockSlots, codeViewTheme, gitDiff, hiddenAround, hiddenLines, popoverSlot, selectedLines, setBlocks, setHighlight, setPopover, stepHighlight } from './code-extensions.ts'
 import { CODE_THEMES, useCodeSettings } from './code-settings.ts'
 
 /** A React block drawn under a head line, e.g. a thread or a comment composer. */
@@ -27,6 +27,8 @@ type Props = {
   blocks?: readonly CodeBlock[]
   /** Floats over the code under its line without moving any line, e.g. a comment composer. Escape calls `onClose`. */
   popover?: { line: number; node: ReactNode; onClose: () => void }
+  /** Lines lit as the active walkthrough step, scrolled to the middle of the screen when they change. */
+  highlight?: LineRange
   /** Classes of the outer box, e.g. a max height: the code scrolls inside it. */
   className?: string
   /** Called with the editor once created, and with `undefined` once destroyed. */
@@ -51,7 +53,7 @@ const languageFor = (path: string) => {
  * `blocks` under their lines and a floating `popover`.
  * Theme and size follow the shared code settings.
  */
-export const CodeView = ({ path, text, hunks, range, selection, onSelectionChange, blocks = NO_BLOCKS, popover, extensions = NO_EXTENSIONS, onView, className }: Props) => {
+export const CodeView = ({ path, text, hunks, range, selection, onSelectionChange, blocks = NO_BLOCKS, popover, highlight, extensions = NO_EXTENSIONS, onView, className }: Props) => {
   const host = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<EditorView>()
   const [containers] = useState(() => new Map<string, HTMLElement>())
@@ -98,6 +100,7 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
         hiddenLines(hiddenAround(text.split('\n').length, range)),
         blockSlots(container),
         popoverSlot(popoverBox),
+        stepHighlight,
         EditorView.domEventHandlers({
           mousedown: event => {
             if (event.button === 0) isDragging.current = true
@@ -141,6 +144,14 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
   useEffect(() => {
     view?.dispatch({ effects: setBlocks.of(blocks.map(({ key, line }) => ({ key, line }))) })
   }, [view, slotKeys])
+
+  useEffect(() => {
+    if (!view) return
+    const { doc } = view.state
+    const effects: StateEffect<unknown>[] = [setHighlight.of(highlight ?? null)]
+    if (highlight && highlight.start <= doc.lines) effects.push(EditorView.scrollIntoView(doc.line(highlight.start).from, { y: 'center' }))
+    view.dispatch({ effects })
+  }, [view, highlight?.start, highlight?.end])
 
   const popoverLine = popover?.line ?? null
   useEffect(() => {

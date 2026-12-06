@@ -154,3 +154,35 @@
     @apply font-sans;
   }
 }
+@layer components {
+  .diagram {
+    --step: oklch(0.82 0.16 85);
+  }
+  .diagram [id] {
+    transition: opacity 200ms, color 200ms;
+  }
+  .diagram-stepping [id]:not([data-active], [data-flow]) {
+    opacity: 0.4;
+  }
+  .diagram [data-active] {
+    color: var(--step);
+    filter: drop-shadow(0 0 4px oklch(0.82 0.16 85 / 0.7));
+  }
+  .diagram [data-flow],
+  .diagram [data-flow] :is(path, line, polyline) {
+    color: var(--step);
+    stroke-dasharray: 6 4;
+    animation: diagram-flow 0.8s linear infinite;
+  }
+  @keyframes diagram-flow {
+    to {
+      stroke-dashoffset: -10;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .diagram [data-flow],
+    .diagram [data-flow] :is(path, line, polyline) {
+      animation: none;
+    }
+  }
+}

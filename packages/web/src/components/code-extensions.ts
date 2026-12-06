@@ -182,6 +182,27 @@ export const blockSlots = (container: (key: string) => HTMLElement) =>
     provide: field => EditorView.decorations.from(field),
   })
 
+/** Lights head lines `from`..`to` as the active walkthrough step, or none with `null`. */
+export const setHighlight = StateEffect.define<LineRange | null>()
+
+const highlightMark = Decoration.line({ class: 'cm-step-line' })
+
+/** The lines of the active walkthrough step, lit. */
+export const stepHighlight = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update: (decorations, transaction) => {
+    for (const effect of transaction.effects) {
+      if (!effect.is(setHighlight)) continue
+      const range = effect.value && clampRange(effect.value, transaction.state.doc.lines)
+      if (!range) return Decoration.none
+      const lines = Array.from({ length: range.end - range.start + 1 }, (_, index) => highlightMark.range(transaction.state.doc.line(range.start + index).from))
+      return Decoration.set(lines)
+    }
+    return decorations
+  },
+  provide: field => EditorView.decorations.from(field),
+})
+
 /** Floats the popover under head line `line`, or hides it with `null`. */
 export const setPopover = StateEffect.define<number | null>()
 
@@ -231,6 +252,7 @@ export const codeViewTheme = EditorView.baseTheme({
   '.cm-added-line': { background: 'rgba(34, 197, 94, 0.14)', boxShadow: 'inset 3px 0 rgb(34, 197, 94)' },
   '.cm-deleted-lines': { background: 'rgba(244, 63, 94, 0.14)', boxShadow: 'inset 3px 0 rgb(244, 63, 94)', whiteSpace: 'pre-wrap' },
   '.cm-deleted-line': { display: 'flex', gap: '12px', padding: '0 6px' },
+  '.cm-step-line': { backgroundColor: 'rgba(250, 204, 21, 0.16) !important', boxShadow: 'inset 3px 0 rgb(250, 204, 21)' },
   '.cm-tooltip.cm-comment-popover': { background: 'transparent', border: 'none', padding: '0', width: 'min(40rem, 90vw)' },
   '.cm-deleted-number': { minWidth: '2.5em', textAlign: 'right', opacity: '0.6', userSelect: 'none' },
 })

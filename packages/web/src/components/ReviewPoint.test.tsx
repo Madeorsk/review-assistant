@@ -131,6 +131,65 @@ describe('ReviewPoint', () => {
     await waitFor(() => expect(within(chunk).queryByLabelText('Comment')).not.toBeInTheDocument())
   })
 
+  describe('walkthrough', () => {
+    const diagram = '<svg viewBox="0 0 10 10"><g id="value"><rect width="4" height="4"/></g><path id="log" d="M4 2 L9 2"/><g id="caller"><rect x="6" width="4" height="4"/></g></svg>'
+    const steps = [
+      { text: 'b now holds 3', chunk: 0, lines: { start: 2, end: 2 }, nodes: ['value'] },
+      { text: 'the caller logs it', chunk: 1, lines: { start: 2, end: 2 }, nodes: ['caller'], edges: ['log'] },
+    ]
+    const lit = () => [...document.querySelectorAll('.cm-step-line')].map(line => line.textContent)
+
+    it('steps through the code, lighting lines, diagram nodes and edges', async () => {
+      show({ point: { ...point, diagram, steps } })
+      await waitFor(() => expect(card(2).querySelectorAll('.cm-line')).toHaveLength(1))
+      expect(screen.getByText('2 steps')).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Next step' }))
+      expect(screen.getByText('b now holds 3')).toBeInTheDocument()
+      expect(lit()).toEqual(['const b = 3'])
+      expect(screen.getByRole('figure', { name: 'Diagram' }).querySelector('#value')).toHaveAttribute('data-active')
+
+      await userEvent.click(screen.getByRole('button', { name: 'Next step' }))
+      expect(screen.getByText('Step 2/2')).toBeInTheDocument()
+      expect(lit()).toEqual(['console.log(b)'])
+      expect(screen.getByRole('figure', { name: 'Diagram' }).querySelector('#log')).toHaveAttribute('data-flow')
+      expect(screen.getByRole('button', { name: 'Next step' })).toBeDisabled()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Previous step' }))
+      expect(screen.getByText('b now holds 3')).toBeInTheDocument()
+    })
+
+    it('steps with the Right and Left arrows while focused', async () => {
+      show({ point: { ...point, steps } })
+      await userEvent.keyboard('{ArrowRight}{ArrowRight}')
+      expect(screen.getByText('the caller logs it')).toBeInTheDocument()
+      await userEvent.keyboard('{ArrowLeft}')
+      expect(screen.getByText('b now holds 3')).toBeInTheDocument()
+    })
+
+    it('ignores the arrows when not focused', async () => {
+      show({ point: { ...point, steps }, focused: false, onFocus: () => undefined })
+      await userEvent.keyboard('{ArrowRight}')
+      expect(screen.getByText('2 steps')).toBeInTheDocument()
+    })
+
+    it('plays the steps one after the other and stops on the last', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        show({ point: { ...point, steps } })
+        fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+        await act(() => vi.advanceTimersByTimeAsync(10))
+        expect(screen.getByText('b now holds 3')).toBeInTheDocument()
+        await act(() => vi.advanceTimersByTimeAsync(3000))
+        expect(screen.getByText('the caller logs it')).toBeInTheDocument()
+        await act(() => vi.advanceTimersByTimeAsync(10))
+        expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
   it('offers to open a chunk in the editor only when the server has one', () => {
     show({ openInEditor: true })
     expect(within(card(1)).getByRole('button', { name: 'Open in editor' })).toBeInTheDocument()

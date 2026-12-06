@@ -25,6 +25,7 @@
     "@uiw/codemirror-theme-vscode": "4.25.14",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
+    "dompurify": "3.5.0",
     "lucide-react": "1.88.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
