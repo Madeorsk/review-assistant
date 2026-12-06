@@ -19,15 +19,41 @@ export const ChunkSchema = z.object({
   note: z.string().min(1),
 })
 
-/** One concern of the change, explained through ordered chunks across files. */
-export const ReviewPointSchema = z.object({
+/** One step of a point's walkthrough: lights `lines` of chunk `chunk` (0-based), and diagram elements by id. */
+export const StepSchema = z.object({
+  text: z.string().min(1),
+  chunk: z.int().min(0),
+  lines: LineRangeSchema,
+  nodes: z.array(z.string().min(1)).optional(),
+  edges: z.array(z.string().min(1)).optional(),
+})
+
+/** The fields of a review point without the walkthrough check, e.g. to derive tool inputs. */
+export const ReviewPointFieldsSchema = z.object({
   id: z.string().min(1),
   rank: z.int().min(1),
   title: z.string().min(1),
   explanation: z.string().min(1),
   chunks: z.array(ChunkSchema).min(1),
+  /** SVG drawn above the chunks; sanitized before display. */
+  diagram: z.string().min(1).optional(),
+  steps: z.array(StepSchema).optional(),
   reviewed: z.boolean(),
 })
+
+/** Refuses steps pointing at a missing chunk, or at lines outside their chunk. */
+export const checkSteps = (point: { chunks: Chunk[]; steps?: Step[] }, context: z.RefinementCtx) => {
+  for (const [index, step] of (point.steps ?? []).entries()) {
+    const chunk = point.chunks[step.chunk]
+    if (!chunk) context.addIssue({ code: 'custom', path: ['steps', index, 'chunk'], message: `no chunk ${step.chunk}` })
+    else if (step.lines.start < chunk.range.start || step.lines.end > chunk.range.end) {
+      context.addIssue({ code: 'custom', path: ['steps', index, 'lines'], message: `lines must lie inside chunk ${step.chunk}` })
+    }
+  }
+}
+
+/** One concern of the change, explained through ordered chunks across files, optionally a diagram and a walkthrough. */
+export const ReviewPointSchema = ReviewPointFieldsSchema.superRefine(checkSteps)
 
 export const TestEntrySchema = z.object({
   id: z.string().min(1),
@@ -94,6 +120,7 @@ export const ReviewSchema = z.object({
 
 export type LineRange = z.infer<typeof LineRangeSchema>
 export type Chunk = z.infer<typeof ChunkSchema>
+export type Step = z.infer<typeof StepSchema>
 export type ReviewPoint = z.infer<typeof ReviewPointSchema>
 export type TestEntry = z.infer<typeof TestEntrySchema>
 export type LineAnchor = z.infer<typeof LineAnchorSchema>
@@ -205,7 +232,10 @@ const applyChanges = <Entry extends { id: string }, Change extends { id: string 
  * Updates review points after a fix. A point whose chunks change loses its "reviewed" check.
  * Throws `UnknownEntryError` on an unknown id, leaving the review unchanged.
  */
-export const updateReviewPoints = (review: Review, changes: { id: string; title?: string; explanation?: string; chunks?: Chunk[] }[]) => ({
+export const updateReviewPoints = (
+  review: Review,
+  changes: { id: string; title?: string; explanation?: string; chunks?: Chunk[]; diagram?: string; steps?: Step[] }[],
+) => ({
   ...review,
   points: applyChanges(
     'review point',

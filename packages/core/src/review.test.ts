@@ -26,6 +26,17 @@ describe('parseReview', () => {
     expect(parseReview(aReview({ points: [aReviewPoint({ chunks })] })).points[0].chunks).toEqual(chunks)
   })
 
+  it('accepts a point with a diagram and walkthrough steps', () => {
+    const steps = [{ text: 'The token is checked', chunk: 0, lines: { start: 12, end: 14 }, nodes: ['check'], edges: ['call'] }]
+    const parsed = parseReview(aReview({ points: [aReviewPoint({ diagram: '<svg viewBox="0 0 10 10"/>', steps })] })).points[0]
+    expect(parsed).toMatchObject({ diagram: '<svg viewBox="0 0 10 10"/>', steps })
+  })
+
+  it('rejects a step on a missing chunk, or on lines outside its chunk', () => {
+    expect(failingPath(aReview({ points: [aReviewPoint({ steps: [{ text: 't', chunk: 1, lines: { start: 12, end: 12 } }] })] }))).toBe('points.0.steps.0.chunk')
+    expect(failingPath(aReview({ points: [aReviewPoint({ steps: [{ text: 't', chunk: 0, lines: { start: 18, end: 25 } }] })] }))).toBe('points.0.steps.0.lines')
+  })
+
   it('rejects a point without chunks', () => {
     expect(failingPath(aReview({ points: [aReviewPoint({ chunks: [] })] }))).toBe('points.0.chunks')
   })

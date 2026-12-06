@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ChunkSchema, LineRangeSchema, ReviewPointSchema, TestEntrySchema } from './review.ts'
+import { checkSteps, ChunkSchema, LineRangeSchema, ReviewPointFieldsSchema, StepSchema, TestEntrySchema } from './review.ts'
 import type { ReviewService } from './service.ts'
 
 export type ToolResult = { text: string; isError?: boolean }
@@ -55,8 +55,9 @@ export const createAgentTools = (service: ReviewService) => [
   }),
   tool(
     'set_review_points',
-    'Replace the ranked review points. Each is one concern: title, short explanation, ordered chunks across files, a note per chunk. Chunk ranges are head-side lines.',
-    { points: z.array(ReviewPointSchema.omit({ id: true, reviewed: true })) },
+    'Replace the ranked review points. Each is one concern: title, short explanation, ordered chunks across files, a note per chunk. Chunk ranges are head-side lines. ' +
+      'Optional diagram (SVG) and walkthrough steps, only when they make the flow clearer.',
+    { points: z.array(ReviewPointFieldsSchema.omit({ id: true, reviewed: true }).superRefine(checkSteps)) },
     ({ points }) => service.setReviewPoints(points),
   ),
   tool(
@@ -106,7 +107,14 @@ export const createAgentTools = (service: ReviewService) => [
     'Update review points touched by a fix. Points whose chunks change lose their reviewed check.',
     {
       points: z.array(
-        z.object({ id: z.string(), title: z.string().min(1).optional(), explanation: z.string().min(1).optional(), chunks: z.array(ChunkSchema).min(1).optional() }),
+        z.object({
+          id: z.string(),
+          title: z.string().min(1).optional(),
+          explanation: z.string().min(1).optional(),
+          chunks: z.array(ChunkSchema).min(1).optional(),
+          diagram: z.string().min(1).optional(),
+          steps: z.array(StepSchema).optional(),
+        }),
       ),
     },
     ({ points }) => service.agent.updateReviewPoints(points),

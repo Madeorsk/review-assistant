@@ -117,6 +117,17 @@ describe('agent tools', () => {
     expect((await service.read())!.threads[0].status).toBe('open')
   })
 
+  it('take a diagram and walkthrough steps with the points, refusing a step outside its chunk', async () => {
+    const { call, service } = setupService()
+    await call('start_review')
+    const steps = [{ text: 'Uppercased here', chunk: 0, lines: { start: 2, end: 2 }, nodes: ['upper'] }]
+    expect((await call('set_review_points', { points: [{ ...point, diagram: '<svg viewBox="0 0 1 1"/>', steps }] })).isError).toBeUndefined()
+    expect((await service.read())!.points[0]).toMatchObject({ diagram: '<svg viewBox="0 0 1 1"/>', steps })
+
+    const result = await call('set_review_points', { points: [{ ...point, steps: [{ ...steps[0], lines: { start: 1, end: 3 } }] }] })
+    expect(result).toMatchObject({ isError: true, text: expect.stringContaining('inside chunk 0') })
+  })
+
   it('uncheck review points whose chunks a fix moved', async () => {
     const { call, service } = setupService()
     await call('start_review')

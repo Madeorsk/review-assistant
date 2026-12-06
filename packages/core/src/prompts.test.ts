@@ -40,6 +40,14 @@ describe('agent prompts', () => {
     expect(prompt).toContain('only when it adds to the title')
   })
 
+  it('ask for a safe SVG diagram and walkthrough steps only when a flow is worth seeing', () => {
+    const prompt = reviewStartPrompt()
+    expect(prompt).toContain('flow worth seeing')
+    expect(prompt).toContain('no script or event attributes')
+    expect(prompt).toContain('an id on each node and edge')
+    expect(prompt).toContain('Leave both out for a simple point')
+  })
+
   it('name the threads awaiting the agent and the ones ready to fix', () => {
     const prompt = wakeUpPrompt({
       awaiting: [aThread({ id: 'q1' })],
