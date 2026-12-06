@@ -13,7 +13,7 @@ const MAX_FOCUS_FRAMES = 60
 const badges = (thread: Thread) =>
   [thread.kind, thread.status, thread.applyNow && 'apply now', thread.autoApplied && 'auto-applied'].filter(Boolean) as string[]
 
-/** A text box with a submit button. Clears after submitting; blank text is not submitted. */
+/** A text box with a submit button, also submitted by Ctrl+Enter or Cmd+Enter. Clears after submitting; blank text is not submitted. */
 const MessageForm = ({ label, submitLabel, onSubmit, autoFocus }: { label: string; submitLabel: string; onSubmit: (text: string) => void; autoFocus?: boolean }) => {
   const [text, setText] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
@@ -38,10 +38,27 @@ const MessageForm = ({ label, submitLabel, onSubmit, autoFocus }: { label: strin
         setText('')
       }}
     >
-      <Textarea aria-label={label} placeholder={label} value={text} onChange={event => setText(event.target.value)} rows={3} ref={box} />
-      <Button type="submit" size="sm" className="justify-self-end">
-        {submitLabel}
-      </Button>
+      <Textarea
+        aria-label={label}
+        placeholder={label}
+        value={text}
+        onChange={event => setText(event.target.value)}
+        onKeyDown={event => {
+          if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return
+          event.preventDefault()
+          event.currentTarget.form?.requestSubmit()
+        }}
+        rows={3}
+        ref={box}
+      />
+      <div className="flex items-center justify-end gap-2">
+        <span className="text-xs text-muted-foreground">
+          <kbd className="rounded border px-1 font-mono">Ctrl</kbd> + <kbd className="rounded border px-1 font-mono">Enter</kbd>
+        </span>
+        <Button type="submit" size="sm">
+          {submitLabel}
+        </Button>
+      </div>
     </form>
   )
 }

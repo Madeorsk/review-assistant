@@ -91,6 +91,20 @@ describe('Composer', () => {
     expect(onSubmit).toHaveBeenCalledWith({ kind: 'live', applyNow: false, text: 'Rename' })
   })
 
+  it('submits with Ctrl+Enter or Cmd+Enter, and a plain Enter adds a line', async () => {
+    const onSubmit = vi.fn()
+    render(<Composer rangeLabel="src/a.ts:2-3" onSubmit={onSubmit} />)
+    const box = screen.getByLabelText('Comment')
+    await userEvent.type(box, 'Rename{Enter}it')
+    expect(onSubmit).not.toHaveBeenCalled()
+    await userEvent.type(box, '{Control>}{Enter}{/Control}')
+    expect(onSubmit).toHaveBeenCalledWith({ kind: 'live', applyNow: false, text: 'Rename\nit' })
+    expect(box).toHaveValue('')
+
+    await userEvent.type(box, 'Again{Meta>}{Enter}{/Meta}')
+    expect(onSubmit).toHaveBeenLastCalledWith({ kind: 'live', applyNow: false, text: 'Again' })
+  })
+
   it('submits a live comment flagged apply now', async () => {
     const onSubmit = vi.fn()
     render(<Composer rangeLabel="src/a.ts:2-3" onSubmit={onSubmit} />)
