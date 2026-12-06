@@ -29,6 +29,13 @@ export const stepFocus = (review: Review, focus: ReviewFocus | null, delta: numb
   return { kind, id: ids[next] }
 }
 
+/** The first unreviewed point ranked after `pointId`, wrapping around; `undefined` when every other point is reviewed. */
+export const nextUnreviewed = (review: Review, pointId: string) => {
+  const points = rankedPoints(review)
+  const index = points.findIndex(point => point.id === pointId)
+  return [...points.slice(index + 1), ...points.slice(0, Math.max(index, 0))].find(point => !point.reviewed && point.id !== pointId)
+}
+
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLInputElement ||
   target instanceof HTMLTextAreaElement ||
@@ -50,7 +57,7 @@ const Progress = ({ label, done, total }: { label: string; done: number; total: 
 /**
  * The review of the branch the server runs in: a sidebar with progress, ranked points, tests and non-critical files,
  * and either every point stacked, the focused one standing out, or the tests, or a file, with peek cards under them.
- * Keys: Down/Up (outside code) or j/k next and previous point or test, Enter or Space checks the focused point, c comments on its focused chunk,
+ * Keys: Down/Up (outside code) or j/k next and previous point or test, Enter or Space checks the focused point and focuses the next unreviewed one, c comments on its focused chunk,
  * o marks the focused test OK and h challenges it.
  */
 export const ReviewPage = () => {
@@ -69,6 +76,13 @@ export const ReviewPage = () => {
       .catch(failure => setError(failure instanceof Error ? failure.message : String(failure)))
   }
 
+  /** Saves a point's check; checking it moves the focus to the next unreviewed point. */
+  const check = (review: Review, pointId: string, checked: boolean) => {
+    act(() => api.setReviewed(pointId, checked))
+    const next = checked ? nextUnreviewed(review, pointId) : undefined
+    if (next) setFocus({ kind: 'point', id: next.id })
+  }
+
   const keys = useRef<(event: KeyboardEvent) => void>(undefined)
   keys.current = event => {
     if (state.status !== 'ready' || event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
@@ -81,8 +95,8 @@ export const ReviewPage = () => {
       k: () => setFocus(stepFocus(review, focus, -1)),
       ArrowDown: inCode ? undefined : () => setFocus(stepFocus(review, focus, 1)),
       ArrowUp: inCode ? undefined : () => setFocus(stepFocus(review, focus, -1)),
-      Enter: point && (() => act(() => api.setReviewed(point.id, !point.reviewed))),
-      ' ': point && (() => act(() => api.setReviewed(point.id, !point.reviewed))),
+      Enter: point && (() => check(review, point.id, !point.reviewed)),
+      ' ': point && (() => check(review, point.id, !point.reviewed)),
       c: point && (() => setSignal(last => ({ focus: focus!, count: (last?.count ?? 0) + 1 }))),
       o: test && (() => act(() => api.setVerdict(test.id, test.verdict === 'ok' ? 'none' : 'ok'))),
       h: test && (() => setSignal(last => ({ focus: focus!, count: (last?.count ?? 0) + 1 }))),
@@ -249,6 +263,7 @@ export const ReviewPage = () => {
                       point={point}
                       focused={focusedPoint?.id === point.id}
                       onFocus={() => setFocus({ kind: 'point', id: point.id })}
+                      onCheck={checked => check(review, point.id, checked)}
                       focusedChunk={focusedPoint?.id === point.id ? focus?.chunk : undefined}
                       commentSignal={focusedPoint?.id === point.id ? focusSignal : undefined}
                       review={review}

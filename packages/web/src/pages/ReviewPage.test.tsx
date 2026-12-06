@@ -244,6 +244,25 @@ describe('ReviewPage', () => {
       ])
     })
 
+    it('focuses the next unreviewed point once one is checked, by key or by its checkbox', async () => {
+      const third = { id: 'p3', rank: 3, title: 'Adds c', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 3, end: 3 }, note: 'Export' }], reviewed: false }
+      review = aReview({ points: [...aReview().points, third] })
+      render(<ReviewPage />)
+      await screen.findByText('points 1/3 · tests 0/1')
+      await userEvent.keyboard('j{Enter}')
+      expect(point('Adds c')).toHaveAttribute('aria-current', 'true')
+
+      await userEvent.click(within(point('Adds c')).getByRole('checkbox', { name: 'Reviewed' }))
+      expect(point('Changes b')).toHaveAttribute('aria-current', 'true')
+    })
+
+    it('keeps the focus when unchecking a point', async () => {
+      render(<ReviewPage />)
+      await screen.findByText('points 1/2 · tests 0/1')
+      await userEvent.keyboard('jj ')
+      expect(point('Exports both')).toHaveAttribute('aria-current', 'true')
+    })
+
     it('no longer checks a point with x', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')

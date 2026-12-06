@@ -71,7 +71,7 @@ const ChunkCard = ({
 /**
  * A review point: title, explanation, reviewed check, then each chunk as code limited to its lines,
  * where lines can be selected to comment and threads show under their lines.
- * Once reviewed it collapses to its title row, which its chevron can reopen. Not `focused`, it fades; a press focuses it.
+ * Its check calls `onCheck` when given, else saves the reviewed state. Once reviewed it collapses to its title row, which its chevron can reopen. Not `focused`, it fades; a press focuses it.
  * Becoming focused scrolls it into view, or `focusedChunk` to that chunk.
  * Each new `commentSignal` opens a comment on the whole focused chunk, the first by default.
  */
@@ -79,10 +79,11 @@ export const ReviewPoint = ({
   point,
   focused = true,
   onFocus,
+  onCheck,
   focusedChunk,
   commentSignal,
   ...shared
-}: Shared & { point: Point; focused?: boolean; onFocus?: () => void; focusedChunk?: number; commentSignal?: number }) => {
+}: Shared & { point: Point; focused?: boolean; onFocus?: () => void; onCheck?: (checked: boolean) => void; focusedChunk?: number; commentSignal?: number }) => {
   const article = useRef<HTMLElement>(null)
   const [isOpened, setIsOpened] = useState(false)
   const collapsed = point.reviewed && !isOpened
@@ -122,7 +123,7 @@ export const ReviewPoint = ({
           ) : null}
           <h2 className={cn('font-semibold tracking-tight', focused ? 'text-xl' : 'text-lg', collapsed && 'text-muted-foreground')}>{`#${point.rank} ${point.title}`}</h2>
           <span className="ml-auto">
-            <Check label="Reviewed" checked={point.reviewed} onChange={checked => shared.act(() => api.setReviewed(point.id, checked))} />
+            <Check label="Reviewed" checked={point.reviewed} onChange={checked => (onCheck ? onCheck(checked) : shared.act(() => api.setReviewed(point.id, checked)))} />
           </span>
         </div>
         {collapsed ? null : <p className="max-w-[70ch] text-sm text-muted-foreground">{point.explanation}</p>}
