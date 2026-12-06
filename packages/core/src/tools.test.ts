@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { setupService } from './testing/service-setup.ts'
 
 const anchor = { file: 'a.ts', range: { start: 2, end: 2 }, snippet: 'TWO' }
-const part = { file: 'a.ts', range: { start: 2, end: 2 }, rank: 1, reason: 'Uppercases the value' }
+const point = { rank: 1, title: 'Uppercase', explanation: 'The value is uppercased.', chunks: [{ file: 'a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' }] }
 
 describe('agent tools', () => {
   it('describe their input as a JSON Schema object', () => {
@@ -36,14 +36,27 @@ describe('agent tools', () => {
     expect((await call('read_review')).text).toContain('Run start_review first')
   })
 
-  it('keep the check of a critical part set again unchanged', async () => {
+  it('keep the id and check of a review point set again unchanged', async () => {
     const { call, service } = setupService()
     await call('start_review')
-    await call('set_critical_parts', { parts: [part] })
-    const [{ id }] = (await service.read())!.criticalParts
-    await service.user.setReviewed({ kind: 'part', id }, true)
-    await call('set_critical_parts', { parts: [part, { ...part, range: { start: 3, end: 3 }, rank: 2 }] })
-    expect((await service.read())!.criticalParts.map(p => p.reviewed)).toEqual([true, false])
+    await call('set_review_points', { points: [point] })
+    const [{ id }] = (await service.read())!.points
+    await service.user.setReviewed({ kind: 'point', id }, true)
+    await call('set_review_points', { points: [point, { ...point, title: 'Other', rank: 2 }] })
+    expect((await service.read())!.points.map(p => [p.id === id, p.reviewed])).toEqual([
+      [true, true],
+      [false, false],
+    ])
+  })
+
+  it('keep the id but uncheck a review point set again with changed chunks', async () => {
+    const { call, service } = setupService()
+    await call('start_review')
+    await call('set_review_points', { points: [point] })
+    const [{ id }] = (await service.read())!.points
+    await service.user.setReviewed({ kind: 'point', id }, true)
+    await call('set_review_points', { points: [{ ...point, chunks: [{ ...point.chunks[0], range: { start: 1, end: 2 } }] }] })
+    expect((await service.read())!.points[0]).toMatchObject({ id, reviewed: false })
   })
 
   it('reject a test summary over 10 words as a tool error', async () => {
@@ -104,14 +117,15 @@ describe('agent tools', () => {
     expect((await service.read())!.threads[0].status).toBe('open')
   })
 
-  it('uncheck critical parts moved by a fix', async () => {
+  it('uncheck review points whose chunks a fix moved', async () => {
     const { call, service } = setupService()
     await call('start_review')
-    await call('set_critical_parts', { parts: [part] })
-    const [{ id }] = (await service.read())!.criticalParts
-    await service.user.setReviewed({ kind: 'part', id }, true)
-    await call('update_critical_parts', { parts: [{ id, range: { start: 3, end: 4 } }] })
-    expect((await service.read())!.criticalParts[0]).toMatchObject({ range: { start: 3, end: 4 }, reviewed: false })
+    await call('set_review_points', { points: [point] })
+    const [{ id }] = (await service.read())!.points
+    await service.user.setReviewed({ kind: 'point', id }, true)
+    const chunks = [{ ...point.chunks[0], range: { start: 3, end: 4 } }]
+    await call('update_review_points', { points: [{ id, chunks }] })
+    expect((await service.read())!.points[0]).toMatchObject({ chunks, reviewed: false })
   })
 
   it('reject invalid input without running', async () => {

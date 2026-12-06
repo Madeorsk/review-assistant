@@ -1,14 +1,14 @@
-import type { CriticalPart, Review, TestEntry, Thread } from '../review.ts'
+import type { Review, ReviewPoint, TestEntry, Thread } from '../review.ts'
 
-export const aCriticalPart = (overrides: Partial<CriticalPart> = {}) => ({
-  id: 'part-1',
-  file: 'src/auth.ts',
-  range: { start: 10, end: 20 },
+export const aReviewPoint = (overrides: Partial<ReviewPoint> = {}) => ({
+  id: 'point-1',
   rank: 1,
-  reason: 'Checks session tokens',
+  title: 'Sessions expire',
+  explanation: 'Expired tokens are rejected before any lookup.',
+  chunks: [{ file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks session tokens' }],
   reviewed: false,
   ...overrides,
-} satisfies CriticalPart)
+} satisfies ReviewPoint)
 
 export const aTest = (overrides: Partial<TestEntry> = {}) => ({
   id: 'test-1',
@@ -34,7 +34,7 @@ export const aReview = (overrides: Partial<Review> = {}) => ({
   branch: 'feat/login',
   base: 'abc123',
   head: 'def456',
-  criticalParts: [aCriticalPart()],
+  points: [aReviewPoint()],
   tests: [aTest()],
   nonCriticalFiles: ['README.md'],
   threads: [aThread()],

@@ -2,7 +2,7 @@ import {
   focusTarget,
   linesFor,
   progress,
-  rankedParts,
+  rankedPoints,
   selectedRange,
   snippetOf,
   threadsFor,
@@ -17,7 +17,7 @@ import { DiffView } from '../components/DiffView.tsx'
 import { Composer, ThreadView } from '../components/ThreadView.tsx'
 import './ReviewPage.css'
 
-const sameFocus = (a: ReviewFocus | null, b: ReviewFocus) => a?.kind === b.kind && a.id === b.id
+const sameFocus = (a: ReviewFocus | null, b: ReviewFocus) => a?.kind === b.kind && a.id === b.id && a.chunk === b.chunk
 
 /** Text of a file at HEAD, fetched when `path` is set; `undefined` while loading or when missing. */
 const useFileAtHead = (path: string | undefined) => {
@@ -39,7 +39,7 @@ const useFileAtHead = (path: string | undefined) => {
 
 const Detail = ({ review, files, focus, act }: { review: Review; files: DiffFile[]; focus: ReviewFocus; act: (action: () => Promise<unknown>) => void }) => {
   const [selection, setSelection] = useState<LineSelection>()
-  useEffect(() => setSelection(undefined), [focus.kind, focus.id])
+  useEffect(() => setSelection(undefined), [focus.kind, focus.id, focus.chunk])
   const target = focusTarget(review, focus)
   const needsFile = !!target?.range && !linesFor(files, target).length
   const fileText = useFileAtHead(needsFile ? target?.file : undefined)
@@ -47,7 +47,7 @@ const Detail = ({ review, files, focus, act }: { review: Review; files: DiffFile
 
   const lines = linesFor(files, target, fileText)
   const range = selection && selectedRange(selection)
-  const reviewKind = focus.kind === 'part' ? 'part' : focus.kind === 'test' ? 'test' : undefined
+  const reviewKind = focus.kind === 'point' ? 'point' : focus.kind === 'test' ? 'test' : undefined
 
   return (
     <section className="detail">
@@ -97,7 +97,7 @@ const Detail = ({ review, files, focus, act }: { review: Review; files: DiffFile
   )
 }
 
-/** The review of the branch the server runs in: critical parts, tests, non-critical files, and the focused entry's code and threads. */
+/** The review of the branch the server runs in: review points, tests, non-critical files, and the focused entry's code and threads. */
 export const ReviewPage = () => {
   const { state, reload } = useReview()
   const [focus, setFocus] = useState<ReviewFocus | null>(null)
@@ -118,7 +118,7 @@ export const ReviewPage = () => {
   const { review, files } = state
   const stats = progress(review)
   const entry = (key: ReviewFocus, label: ReactNode) => (
-    <li key={`${key.kind}:${key.id}`}>
+    <li key={`${key.kind}:${key.id}:${key.chunk ?? ''}`}>
       <button type="button" className={`entry${sameFocus(focus, key) ? ' entry-active' : ''}`} onClick={() => setFocus(key)}>
         {label}
       </button>
@@ -129,7 +129,7 @@ export const ReviewPage = () => {
     <div className="review-page">
       <header className="topbar">
         <strong>{review.branch}</strong>
-        <span>{`parts ${stats.parts.done}/${stats.parts.total} · tests ${stats.tests.done}/${stats.tests.total}`}</span>
+        <span>{`points ${stats.points.done}/${stats.points.total} · tests ${stats.tests.done}/${stats.tests.total}`}</span>
         <button type="button" className="primary" disabled={stats.batchable === 0} onClick={() => act(api.submitBatch)}>
           {`Submit batch (${stats.batchable})`}
         </button>
@@ -142,17 +142,24 @@ export const ReviewPage = () => {
       ) : null}
       <div className="columns">
         <nav className="sidebar" aria-label="Review entries">
-          <h3>Critical parts</h3>
+          <h3>Review points</h3>
           <ul>
-            {rankedParts(review).map(part =>
-              entry(
-                { kind: 'part', id: part.id },
-                <>
-                  <span>{`${part.reviewed ? '☑' : '☐'} #${part.rank} ${part.symbol ?? part.file}`}</span>
-                  <span className="muted">{part.reason}</span>
-                </>,
-              ),
-            )}
+            {rankedPoints(review).map(point => (
+              <li key={`point:${point.id}`}>
+                <span>{`${point.reviewed ? '☑' : '☐'} #${point.rank} ${point.title}`}</span>
+                <ul>
+                  {point.chunks.map((chunk, index) =>
+                    entry(
+                      { kind: 'point', id: point.id, chunk: index },
+                      <>
+                        <span>{`${chunk.file}:${chunk.range.start}-${chunk.range.end}`}</span>
+                        <span className="muted">{chunk.note}</span>
+                      </>,
+                    ),
+                  )}
+                </ul>
+              </li>
+            ))}
           </ul>
           <h3>Tests</h3>
           <ul>
@@ -172,7 +179,7 @@ export const ReviewPage = () => {
           {showNonCritical ? <ul>{review.nonCriticalFiles.map(file => entry({ kind: 'file', id: file }, <span>{file}</span>))}</ul> : null}
         </nav>
         <main className="main">
-          {focus ? <Detail review={review} files={files} focus={focus} act={act} /> : <p className="muted">Pick a critical part, a test or a file.</p>}
+          {focus ? <Detail review={review} files={files} focus={focus} act={act} /> : <p className="muted">Pick a review point, a test or a file.</p>}
         </main>
       </div>
     </div>

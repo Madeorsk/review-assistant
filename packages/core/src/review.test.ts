@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { InvalidReviewError, parseReview, UnknownEntryError, updateCriticalParts, updateTests } from './review.ts'
-import { aCriticalPart, aReview, aTest, aThread } from './testing/fixtures.ts'
+import { InvalidReviewError, parseReview, UnknownEntryError, updateReviewPoints, updateTests } from './review.ts'
+import { aReview, aReviewPoint, aTest, aThread } from './testing/fixtures.ts'
 
 const failingPath = (input: unknown) => {
   try {
@@ -18,9 +18,45 @@ describe('parseReview', () => {
     expect(parseReview(review)).toEqual(review)
   })
 
-  it('accepts a critical part with a symbol name', () => {
-    const review = aReview({ criticalParts: [aCriticalPart({ symbol: 'verifyToken' })] })
-    expect(parseReview(review).criticalParts[0].symbol).toBe('verifyToken')
+  it('accepts a point whose chunks span several files', () => {
+    const chunks = [
+      { file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks the token' },
+      { file: 'src/session.ts', range: { start: 3, end: 4 }, note: 'Calls the check' },
+    ]
+    expect(parseReview(aReview({ points: [aReviewPoint({ chunks })] })).points[0].chunks).toEqual(chunks)
+  })
+
+  it('rejects a point without chunks', () => {
+    expect(failingPath(aReview({ points: [aReviewPoint({ chunks: [] })] }))).toBe('points.0.chunks')
+  })
+
+  it('turns each critical part of an older document into a one-chunk point', () => {
+    const { points: _, ...rest } = aReview()
+    const legacy = {
+      ...rest,
+      criticalParts: [
+        { id: 'p1', file: 'src/auth.ts', range: { start: 10, end: 20 }, symbol: 'verifyToken', rank: 1, reason: 'Checks session tokens', reviewed: true },
+        { id: 'p2', file: 'src/db.ts', range: { start: 1, end: 2 }, rank: 2, reason: 'Opens the pool', reviewed: false },
+      ],
+    }
+    expect(parseReview(legacy).points).toEqual([
+      {
+        id: 'p1',
+        rank: 1,
+        title: 'verifyToken',
+        explanation: 'Checks session tokens',
+        chunks: [{ file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks session tokens' }],
+        reviewed: true,
+      },
+      {
+        id: 'p2',
+        rank: 2,
+        title: 'src/db.ts',
+        explanation: 'Opens the pool',
+        chunks: [{ file: 'src/db.ts', range: { start: 1, end: 2 }, note: 'Opens the pool' }],
+        reviewed: false,
+      },
+    ])
   })
 
   it('accepts a test summary of 10 words', () => {
@@ -43,8 +79,8 @@ describe('parseReview', () => {
   })
 
   it('rejects a missing field with its path', () => {
-    const { reason: _, ...part } = aCriticalPart()
-    expect(failingPath(aReview({ criticalParts: [part as never] }))).toBe('criticalParts.0.reason')
+    const { title: _, ...point } = aReviewPoint()
+    expect(failingPath(aReview({ points: [point as never] }))).toBe('points.0.title')
   })
 
   it('names the root when the document is not an object', () => {
@@ -52,32 +88,29 @@ describe('parseReview', () => {
   })
 })
 
-describe('updateCriticalParts', () => {
+describe('updateReviewPoints', () => {
+  const chunk = { file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks session tokens' }
   const review = aReview({
-    criticalParts: [
-      aCriticalPart({ id: 'moved', range: { start: 10, end: 20 }, reviewed: true }),
-      aCriticalPart({ id: 'renamed', symbol: 'verify', reviewed: true }),
-      aCriticalPart({ id: 'untouched', reviewed: true }),
-    ],
+    points: [aReviewPoint({ id: 'a', chunks: [chunk], reviewed: true }), aReviewPoint({ id: 'b', chunks: [chunk], reviewed: true })],
   })
 
-  it('unchecks a part whose range changes', () => {
-    const [moved] = updateCriticalParts(review, [{ id: 'moved', range: { start: 12, end: 22 } }]).criticalParts
-    expect(moved).toMatchObject({ range: { start: 12, end: 22 }, reviewed: false })
+  it('unchecks a point whose chunks change', () => {
+    const chunks = [{ ...chunk, range: { start: 12, end: 22 } }]
+    const [moved, other] = updateReviewPoints(review, [{ id: 'a', chunks }]).points
+    expect(moved).toMatchObject({ chunks, reviewed: false })
+    expect(other.reviewed).toBe(true)
   })
 
-  it('unchecks a part whose symbol changes', () => {
-    const renamed = updateCriticalParts(review, [{ id: 'renamed', symbol: 'verifyToken' }]).criticalParts[1]
-    expect(renamed).toMatchObject({ symbol: 'verifyToken', reviewed: false })
+  it('keeps the check when only the title or explanation changes, or chunks are given unchanged', () => {
+    const points = updateReviewPoints(review, [
+      { id: 'a', title: 'Tokens expire', explanation: 'Reworded.' },
+      { id: 'b', chunks: [{ ...chunk }] },
+    ]).points
+    expect(points).toMatchObject([{ title: 'Tokens expire', explanation: 'Reworded.', reviewed: true }, { reviewed: true }])
   })
 
-  it('keeps the check of parts not touched, or given their current values', () => {
-    const parts = updateCriticalParts(review, [{ id: 'moved', range: { start: 10, end: 20 } }]).criticalParts
-    expect(parts.map(p => p.reviewed)).toEqual([true, true, true])
-  })
-
-  it('rejects an unknown part', () => {
-    expect(() => updateCriticalParts(review, [{ id: 'nope', range: { start: 1, end: 1 } }])).toThrow(UnknownEntryError)
+  it('rejects an unknown point', () => {
+    expect(() => updateReviewPoints(review, [{ id: 'nope', title: 'x' }])).toThrow(UnknownEntryError)
   })
 })
 

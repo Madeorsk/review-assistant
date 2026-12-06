@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CriticalPartSchema, LineRangeSchema, TestEntrySchema } from './review.ts'
+import { ChunkSchema, LineRangeSchema, ReviewPointSchema, TestEntrySchema } from './review.ts'
 import type { ReviewService } from './service.ts'
 
 export type ToolResult = { text: string; isError?: boolean }
@@ -50,14 +50,14 @@ export const createAgentTools = (service: ReviewService) => [
     { base: z.string().optional().describe('Ref to diff against instead of the default base') },
     ({ base }) => service.start(base),
   ),
-  tool('read_review', 'Read the review of the checked-out branch: critical parts, tests, non-critical files, threads, batches.', {}, async () => {
+  tool('read_review', 'Read the review of the checked-out branch: review points, tests, non-critical files, threads, batches.', {}, async () => {
     return (await service.read()) ?? 'No review for this branch. Run start_review first.'
   }),
   tool(
-    'set_critical_parts',
-    'Replace the ranked critical parts of the review. Each is a hunk or symbol range of the head side with a one-line reason.',
-    { parts: z.array(CriticalPartSchema.omit({ id: true, reviewed: true })) },
-    ({ parts }) => service.setCriticalParts(parts),
+    'set_review_points',
+    'Replace the ranked review points. Each is one concern: title, short explanation, ordered chunks across files, a note per chunk. Chunk ranges are head-side lines.',
+    { points: z.array(ReviewPointSchema.omit({ id: true, reviewed: true })) },
+    ({ points }) => service.setReviewPoints(points),
   ),
   tool(
     'set_tests',
@@ -67,7 +67,7 @@ export const createAgentTools = (service: ReviewService) => [
   ),
   tool(
     'set_non_critical_files',
-    'Replace the list of changed files that hold no critical part.',
+    'Replace the list of changed files covered by no review point.',
     { files: z.array(z.string().min(1)) },
     ({ files }) => service.setNonCriticalFiles(files),
   ),
@@ -102,10 +102,14 @@ export const createAgentTools = (service: ReviewService) => [
     ({ threadId, text }) => service.agent.autoApply(threadId, text),
   ),
   tool(
-    'update_critical_parts',
-    'Move or rename critical parts touched by a fix. Changed parts lose their reviewed check.',
-    { parts: z.array(z.object({ id: z.string(), range: LineRangeSchema.optional(), symbol: z.string().min(1).optional() })) },
-    ({ parts }) => service.agent.updateCriticalParts(parts),
+    'update_review_points',
+    'Update review points touched by a fix. Points whose chunks change lose their reviewed check.',
+    {
+      points: z.array(
+        z.object({ id: z.string(), title: z.string().min(1).optional(), explanation: z.string().min(1).optional(), chunks: z.array(ChunkSchema).min(1).optional() }),
+      ),
+    },
+    ({ points }) => service.agent.updateReviewPoints(points),
   ),
   tool(
     'update_tests',

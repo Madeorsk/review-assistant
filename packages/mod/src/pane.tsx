@@ -7,7 +7,7 @@ import {
   linesFor,
   moveCursor,
   progress,
-  rankedParts,
+  rankedPoints,
   selectableLines,
   selectedRange,
   snippetOf,
@@ -69,7 +69,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
   const header = (
     <Box key="header" flexDirection="row" gap={2}>
       <Text weight="bold">{review.branch}</Text>
-      <Text>{`${count('parts', stats.parts)} · ${count('tests', stats.tests)}`}</Text>
+      <Text>{`${count('points', stats.points)} · ${count('tests', stats.tests)}`}</Text>
       <Button key="submit-batch" hotkey="s" dimColor={stats.batchable === 0} onPress={() => act(() => service.user.submitBatch())}>
         {`Submit batch (${stats.batchable})`}
       </Button>
@@ -87,13 +87,20 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
     return (
       <Box flexDirection="column">
         {header}
-        <Text weight="bold">Critical parts</Text>
-        {rankedParts(review).map(part => (
-          <Button key={`part:${part.id}`} plain onPress={() => setView(v => ({ ...v, focus: { kind: 'part', id: part.id }, selection: null, composer: null }))}>
-            {`${check(part.reviewed)} #${part.rank} ${part.file}:${part.range.start}-${part.range.end} `}
-            <Text dimColor>{part.reason}</Text>
-          </Button>
-        ))}
+        <Text weight="bold">Review points</Text>
+        {rankedPoints(review).flatMap(point => [
+          <Text key={`point:${point.id}`}>{`${check(point.reviewed)} #${point.rank} ${point.title}`}</Text>,
+          ...point.chunks.map((chunk, index) => (
+            <Button
+              key={`point:${point.id}:${index}`}
+              plain
+              onPress={() => setView(v => ({ ...v, focus: { kind: 'point', id: point.id, chunk: index }, selection: null, composer: null }))}
+            >
+              {`  ${chunk.file}:${chunk.range.start}-${chunk.range.end} `}
+              <Text dimColor>{chunk.note}</Text>
+            </Button>
+          )),
+        ])}
         <Text weight="bold">Tests</Text>
         {review.tests.map(test => (
           <Button key={`test:${test.id}`} plain onPress={() => setView(v => ({ ...v, focus: { kind: 'test', id: test.id }, selection: null, composer: null }))}>
@@ -133,7 +140,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
           <Button
             key="reviewed"
             hotkey="x"
-            onPress={() => act(() => service.user.setReviewed({ kind: focus.kind === 'part' ? 'part' : 'test', id: focus.id }, !target.reviewed))}
+            onPress={() => act(() => service.user.setReviewed({ kind: focus.kind === 'point' ? 'point' : 'test', id: focus.id }, !target.reviewed))}
           >
             {target.reviewed ? '☑ Reviewed' : '☐ Reviewed'}
           </Button>

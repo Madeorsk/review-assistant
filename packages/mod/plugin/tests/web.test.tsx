@@ -15,7 +15,7 @@ const REVIEW = JSON.stringify({
   branch: 'feat/x',
   base: 'base123',
   head: 'head456',
-  criticalParts: [],
+  points: [],
   tests: [],
   nonCriticalFiles: [],
   threads: [],

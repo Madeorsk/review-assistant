@@ -6,7 +6,7 @@ import { openPane } from './pane.tsx'
 export async function registerCommands($: EngineInterface) {
   await $.command.register({
     name: 'code-review-start',
-    description: 'Build the review of this branch: critical parts, tests, non-critical files',
+    description: 'Build the review of this branch: review points, tests, non-critical files',
     argumentHint: '[base]',
   })
 }

@@ -1,6 +1,6 @@
 import { submitBatch, pendingBatches } from './batch.ts'
 import type { GitReader } from './git.ts'
-import { UnknownEntryError, updateCriticalParts, updateTests, type Anchor, type CriticalPart, type LineRange, type Review, type TestEntry, type Thread } from './review.ts'
+import { sameChunks, UnknownEntryError, updateReviewPoints, updateTests, type Anchor, type LineRange, type Review, type ReviewPoint, type TestEntry, type Thread } from './review.ts'
 import { ReviewNotFoundError, type ReviewStore } from './store.ts'
 import * as threads from './thread.ts'
 
@@ -13,7 +13,7 @@ export type ServiceDeps = {
   newId: () => string
 }
 
-type PartInput = Omit<CriticalPart, 'id' | 'reviewed'>
+type PointInput = Omit<ReviewPoint, 'id' | 'reviewed'>
 type TestInput = Omit<TestEntry, 'id' | 'reviewed'>
 
 const sameRange = (a: LineRange, b: LineRange) => a.start === b.start && a.end === b.end
@@ -43,18 +43,21 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     const existing = await store.load(diff.branch)
     const review = existing
       ? await store.save({ ...existing, base: diff.base, head: diff.head })
-      : await store.save({ branch: diff.branch, base: diff.base, head: diff.head, criticalParts: [], tests: [], nonCriticalFiles: [], threads: [], batches: [], revision: 0 })
+      : await store.save({ branch: diff.branch, base: diff.base, head: diff.head, points: [], tests: [], nonCriticalFiles: [], threads: [], batches: [], revision: 0 })
     const files = diff.files.map(file => ({ path: file.path, oldPath: file.oldPath, status: file.status, isBinary: file.isBinary }))
     return { review, files }
   }
 
-  /** Replaces the critical parts. A part identical in file, range and symbol to an existing one keeps its id and check. */
-  const setCriticalParts = (parts: PartInput[]) =>
+  /**
+   * Replaces the review points. A point with the title of an existing one keeps its id,
+   * and keeps its check only when its chunks are unchanged.
+   */
+  const setReviewPoints = (points: PointInput[]) =>
     update(review => ({
       ...review,
-      criticalParts: parts.map(part => {
-        const kept = review.criticalParts.find(old => old.file === part.file && sameRange(old.range, part.range) && old.symbol === part.symbol)
-        return { ...part, id: kept?.id ?? newId(), reviewed: kept?.reviewed ?? false }
+      points: points.map(point => {
+        const kept = review.points.find(old => old.title === point.title)
+        return { ...point, id: kept?.id ?? newId(), reviewed: !!kept?.reviewed && sameChunks(kept.chunks, point.chunks) }
       }),
     }))
 
@@ -106,7 +109,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     solve: (threadId: string, text?: string) =>
       onThread(threadId, thread => threads.solve(thread, text ? { ...message(text), author: 'agent' } : undefined)),
     autoApply: (threadId: string, text: string) => onThread(threadId, thread => threads.autoApply(thread, message(text))),
-    updateCriticalParts: (changes: Parameters<typeof updateCriticalParts>[1]) => update(review => updateCriticalParts(review, changes)),
+    updateReviewPoints: (changes: Parameters<typeof updateReviewPoints>[1]) => update(review => updateReviewPoints(review, changes)),
     updateTests: (changes: Parameters<typeof updateTests>[1]) => update(review => updateTests(review, changes)),
   }
 
@@ -125,12 +128,12 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     setApplyNow: (threadId: string, applyNow: boolean) => onThread(threadId, thread => threads.setApplyNow(thread, applyNow)),
     solve: (threadId: string, text?: string) =>
       onThread(threadId, thread => threads.solve(thread, text ? { ...message(text), author: 'user' } : undefined)),
-    setReviewed: (target: { kind: 'part' | 'test'; id: string }, reviewed: boolean) =>
+    setReviewed: (target: { kind: 'point' | 'test'; id: string }, reviewed: boolean) =>
       update(review => {
-        const list = target.kind === 'part' ? review.criticalParts : review.tests
-        if (!list.some(entry => entry.id === target.id)) throw new UnknownEntryError(target.kind === 'part' ? 'critical part' : 'test', target.id)
+        const list = target.kind === 'point' ? review.points : review.tests
+        if (!list.some(entry => entry.id === target.id)) throw new UnknownEntryError(target.kind === 'point' ? 'review point' : 'test', target.id)
         const mark = <Entry extends { id: string }>(entries: Entry[]) => entries.map(entry => (entry.id === target.id ? { ...entry, reviewed } : entry))
-        return target.kind === 'part' ? { ...review, criticalParts: mark(review.criticalParts) } : { ...review, tests: mark(review.tests) }
+        return target.kind === 'point' ? { ...review, points: mark(review.points) } : { ...review, tests: mark(review.tests) }
       }),
     /** Submits every validated batched thread as one batch. Returns the review and the batch. */
     submitBatch: async () => {
@@ -140,7 +143,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     },
   }
 
-  return { read, readDiff, readFileAtHead, changedAt, start, setCriticalParts, setTests, setNonCriticalFiles, agentQueue, agent, user }
+  return { read, readDiff, readFileAtHead, changedAt, start, setReviewPoints, setTests, setNonCriticalFiles, agentQueue, agent, user }
 }
 
 export type ReviewService = ReturnType<typeof createReviewService>

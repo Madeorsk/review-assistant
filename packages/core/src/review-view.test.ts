@@ -1,15 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import { parseDiff } from './diff.ts'
 import type { Review } from './review.ts'
-import { focusTarget, linesFor, progress, rankedParts, snippetOf, threadsFor } from './review-view.ts'
+import { focusTarget, isUnchangedChunk, linesFor, progress, rankedPoints, snippetOf, threadsFor } from './review-view.ts'
 
 const review: Review = {
   branch: 'feat/x',
   base: 'b',
   head: 'h',
-  criticalParts: [
-    { id: 'p2', file: 'src/a.ts', range: { start: 20, end: 22 }, rank: 2, reason: 'second', reviewed: true },
-    { id: 'p1', file: 'src/a.ts', range: { start: 2, end: 2 }, symbol: 'upper', rank: 1, reason: 'first', reviewed: false },
+  points: [
+    { id: 'p2', rank: 2, title: 'Second', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 20, end: 22 }, note: 'second' }], reviewed: true },
+    {
+      id: 'p1',
+      rank: 1,
+      title: 'Upper',
+      explanation: 'e',
+      chunks: [
+        { file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'first' },
+        { file: 'src/b.ts', range: { start: 7, end: 9 }, note: 'caller' },
+      ],
+      reviewed: false,
+    },
   ],
   tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 5, end: 6 }, title: 'uppercases', summary: 'Pins case', reviewed: false }],
   nonCriticalFiles: ['README.md'],
@@ -42,24 +52,40 @@ const files = parseDiff(
 )
 
 describe('review view', () => {
-  it('counts reviewed parts and tests, and batchable threads', () => {
-    expect(progress(review)).toEqual({ parts: { done: 1, total: 2 }, tests: { done: 0, total: 1 }, batchable: 1 })
+  it('counts reviewed points and tests, and batchable threads', () => {
+    expect(progress(review)).toEqual({ points: { done: 1, total: 2 }, tests: { done: 0, total: 1 }, batchable: 1 })
   })
 
-  it('ranks critical parts', () => {
-    expect(rankedParts(review).map(p => p.id)).toEqual(['p1', 'p2'])
+  it('ranks review points', () => {
+    expect(rankedPoints(review).map(p => p.id)).toEqual(['p1', 'p2'])
+  })
+
+  it('flags a chunk without added or deleted lines as unchanged', () => {
+    const note = 'n'
+    expect(isUnchangedChunk(files, { file: 'src/a.ts', range: { start: 2, end: 2 }, note })).toBe(false)
+    expect(isUnchangedChunk(files, { file: 'src/a.ts', range: { start: 3, end: 3 }, note })).toBe(true)
+    expect(isUnchangedChunk(files, { file: 'src/a.ts', range: { start: 20, end: 22 }, note })).toBe(true)
+    expect(isUnchangedChunk(files, { file: 'src/other.ts', range: { start: 1, end: 1 }, note })).toBe(true)
+  })
+
+  it('flags a chunk holding only a deletion as changed', () => {
+    const deletion = parseDiff(['diff --git a/c.ts b/c.ts', '--- a/c.ts', '+++ b/c.ts', '@@ -1,3 +1,2 @@', ' one', '-two', ' three', ''].join('\n'))
+    expect(isUnchangedChunk(deletion, { file: 'c.ts', range: { start: 2, end: 2 }, note: 'n' })).toBe(false)
+    expect(isUnchangedChunk(deletion, { file: 'c.ts', range: { start: 5, end: 6 }, note: 'n' })).toBe(true)
   })
 
   it('resolves the focused entry, or nothing once it left the review', () => {
-    expect(focusTarget(review, { kind: 'part', id: 'p1' })).toEqual({
+    expect(focusTarget(review, { kind: 'point', id: 'p1' })).toEqual({
       file: 'src/a.ts',
       range: { start: 2, end: 2 },
-      title: '#1 upper · first',
+      title: '#1 Upper · first',
       reviewed: false,
     })
+    expect(focusTarget(review, { kind: 'point', id: 'p1', chunk: 1 })).toMatchObject({ file: 'src/b.ts', range: { start: 7, end: 9 }, title: '#1 Upper · caller' })
+    expect(focusTarget(review, { kind: 'point', id: 'p1', chunk: 5 })).toBeUndefined()
     expect(focusTarget(review, { kind: 'test', id: 't1' })?.title).toBe('uppercases · Pins case')
     expect(focusTarget(review, { kind: 'file', id: 'README.md' })).toEqual({ file: 'README.md', title: 'README.md' })
-    expect(focusTarget(review, { kind: 'part', id: 'gone' })).toBeUndefined()
+    expect(focusTarget(review, { kind: 'point', id: 'gone' })).toBeUndefined()
   })
 
   it('shows the hunks meeting the range', () => {

@@ -10,9 +10,9 @@ const aReview = (overrides: Partial<Review> = {}): Review => ({
   branch: 'feat/x',
   base: 'base123',
   head: 'head456',
-  criticalParts: [
-    { id: 'p2', file: 'src/a.ts', range: { start: 3, end: 3 }, rank: 2, reason: 'Exports both', reviewed: true },
-    { id: 'p1', file: 'src/a.ts', range: { start: 2, end: 2 }, symbol: 'b', rank: 1, reason: 'Changes b', reviewed: false },
+  points: [
+    { id: 'p2', rank: 2, title: 'Exports both', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 3, end: 3 }, note: 'Export line' }], reviewed: true },
+    { id: 'p1', rank: 1, title: 'Changes b', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'New value' }], reviewed: false },
   ],
   tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 1, end: 1 }, title: 'b is 3', summary: 'Pins new value', reviewed: false }],
   nonCriticalFiles: ['README.md'],
@@ -75,13 +75,14 @@ describe('ReviewPage', () => {
     expect(await screen.findByText(/Run \/code-review-start/)).toBeInTheDocument()
   })
 
-  it('lists ranked parts, tests, progress, and collapsed non-critical files', async () => {
+  it('lists ranked points with their chunks, tests, progress, and collapsed non-critical files', async () => {
     render(<ReviewPage />)
-    expect(await screen.findByText('parts 1/2 · tests 0/1')).toBeInTheDocument()
+    expect(await screen.findByText('points 1/2 · tests 0/1')).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Review entries' })
-    const parts = within(nav).getAllByRole('button').map(button => button.textContent)
-    expect(parts[0]).toContain('☐ #1 b')
-    expect(parts[1]).toContain('☑ #2 src/a.ts')
+    const text = nav.textContent!
+    expect(text.indexOf('☐ #1 Changes b')).toBeGreaterThanOrEqual(0)
+    expect(text.indexOf('☐ #1 Changes b')).toBeLessThan(text.indexOf('☑ #2 Exports both'))
+    expect(within(nav).getByRole('button', { name: /src\/a\.ts:2-2\s*New value/ })).toBeInTheDocument()
     expect(within(nav).getByText('Pins new value')).toBeInTheDocument()
     expect(within(nav).queryByText('README.md')).not.toBeInTheDocument()
 
@@ -89,19 +90,19 @@ describe('ReviewPage', () => {
     expect(within(nav).getByText('README.md')).toBeInTheDocument()
   })
 
-  it('shows the focused part code and checks it as reviewed', async () => {
+  it('shows the focused chunk code and checks its point as reviewed', async () => {
     render(<ReviewPage />)
-    await userEvent.click(await screen.findByRole('button', { name: /#1 b/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /src\/a\.ts:2-2/ }))
     expect(row('const b = 3')).toBeDefined()
 
     await userEvent.click(screen.getByLabelText('Reviewed'))
 
-    expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { kind: 'part', id: 'p1', reviewed: true } }])
+    expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { kind: 'point', id: 'p1', reviewed: true } }])
   })
 
   it('opens a thread on the selected lines with their snippet', async () => {
     render(<ReviewPage />)
-    await userEvent.click(await screen.findByRole('button', { name: /#1 b/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /src\/a\.ts:2-2/ }))
     fireEvent.mouseDown(row('const b = 3'))
     fireEvent.mouseUp(window)
 
@@ -140,7 +141,7 @@ describe('ReviewPage', () => {
       ],
     })
     render(<ReviewPage />)
-    await userEvent.click(await screen.findByRole('button', { name: /#1 b/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /src\/a\.ts:2-2/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Validate proposal' }))
     expect(posts().at(-1)).toMatchObject({ path: '/api/threads/th1/validate' })
 
@@ -152,10 +153,10 @@ describe('ReviewPage', () => {
 
   it('reloads the review when the server reports a change', async () => {
     render(<ReviewPage />)
-    await screen.findByText('parts 1/2 · tests 0/1')
-    review = aReview({ criticalParts: aReview().criticalParts.map(part => ({ ...part, reviewed: true })) })
+    await screen.findByText('points 1/2 · tests 0/1')
+    review = aReview({ points: aReview().points.map(point => ({ ...point, reviewed: true })) })
     await act(async () => eventSource.listeners.change())
-    expect(await screen.findByText('parts 2/2 · tests 0/1')).toBeInTheDocument()
+    expect(await screen.findByText('points 2/2 · tests 0/1')).toBeInTheDocument()
   })
 
   it('shows a refused action', async () => {

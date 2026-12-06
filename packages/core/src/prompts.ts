@@ -13,15 +13,15 @@ export const reviewStartPrompt = (base?: string) =>
     '',
     `1. Call start_review${base ? ` with base "${base}"` : ''}. It returns the review and the changed files.`,
     '2. Read the diff of the branch: `git diff <base>..HEAD`, base and head as start_review returned them.',
-    '3. Find every critical part: a hunk or symbol whose bug would hurt (security, data, money, core logic, public API).',
-    '   Rank them, most critical first, with a one-line reason each. Ranges are head-side line numbers.',
-    '   Call set_critical_parts with all of them.',
+    '3. Group the changes into review points, one concern each: title, short explanation, ordered chunks with a note each.',
+    '   Rank them, most critical first. Chunk ranges are head-side line numbers.',
+    '   Call set_review_points with all of them.',
     '4. List the tests: tests changed by the branch, plus existing tests covering changed code.',
     '   Title as written in the test. Summary of what it pins: 10 words max, only when the title is not enough.',
     '   Call set_tests with all of them.',
-    '5. Call set_non_critical_files with the changed files holding no critical part.',
-    '6. If the review already had parts or tests, keep what is still accurate: identical entries keep their reviewed check.',
-    '7. End with one line: counts of critical parts, tests and non-critical files.',
+    '5. Call set_non_critical_files with the changed files covered by no review point.',
+    '6. If the review already had points or tests, keep what is still accurate: identical entries keep their reviewed check.',
+    '7. End with one line: counts of review points, tests and non-critical files.',
   ].join('\n')
 
 /** Rules for answering and fixing review threads, followed by the threads that need the agent now. */
@@ -31,7 +31,7 @@ export const wakeUpPrompt = (queue: { awaiting: Thread[]; readyToFix: Thread[] }
     '',
     '- Read the thread and the code it anchors. Answer or ask with reply_thread, or propose a fix with propose_fix.',
     '- Never change code for a batched thread: it is fixed when the user submits its batch.',
-    '- A live thread that is validated, or flagged apply now: apply the fix, commit it alone, then update_critical_parts and update_tests for what moved, then solve_thread naming the commit.',
+    '- A live thread that is validated, or flagged apply now: apply the fix, commit it alone, then update_review_points and update_tests for what moved, then solve_thread naming the commit.',
     '- A trivial live fix (typo, rename, one obvious line): you may apply and commit it without validation, then auto_apply_thread.',
     '- A validated thread with a new user message: if the message changes the fix, reopen_thread or propose_fix again. Otherwise go on with the validated fix.',
     '- A question answered with nothing left to do: solve_thread.',
@@ -50,6 +50,6 @@ export const batchFixPrompt = (batch: Batch & { threads: Thread[] }) =>
     '',
     '1. Read each thread with list_agent_queue and apply its validated proposal.',
     '2. Commit all the fixes of the batch together, in one commit.',
-    '3. Call update_critical_parts and update_tests for what moved.',
+    '3. Call update_review_points and update_tests for what moved.',
     '4. Call solve_thread on each thread, naming the commit.',
   ].join('\n')

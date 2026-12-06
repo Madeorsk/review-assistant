@@ -17,7 +17,7 @@ const review = (threads: Thread[], batches: Review['batches'] = []): Review => (
   branch: 'feat/x',
   base: 'b',
   head: 'h',
-  criticalParts: [],
+  points: [],
   tests: [],
   nonCriticalFiles: [],
   threads,

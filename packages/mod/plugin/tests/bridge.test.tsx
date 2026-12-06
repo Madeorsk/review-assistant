@@ -8,7 +8,7 @@ const review = (threads: unknown[], batches: unknown[] = []) =>
     branch: 'feat/x',
     base: 'base123',
     head: 'head456',
-    criticalParts: [{ id: 'p1', file: 'src/a.ts', range: { start: 2, end: 2 }, rank: 1, reason: 'Uppercases', reviewed: false }],
+    points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'Uppercases' }], reviewed: false }],
     tests: [],
     nonCriticalFiles: [],
     threads,
@@ -103,7 +103,7 @@ describe('wake bridge', () => {
       props: { title: 'Review', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
     })
 
-    await ui.press({ key: 'part:p1' })
+    await ui.press({ key: 'point:p1:0' })
     await ui.press({ key: 'comment' })
     await ui.input({ key: 'composer:text', text: 'Rename it' })
 

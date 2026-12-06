@@ -1,31 +1,47 @@
 import { batchableThreads } from './batch.ts'
 import { hunkLines, hunksOverlapping, type CodeLine, type DiffFile } from './diff.ts'
-import type { LineRange, Review } from './review.ts'
+import type { Chunk, LineRange, Review } from './review.ts'
 
-/** The entry a review UI shows in detail. */
-export type ReviewFocus = { kind: 'part' | 'test' | 'file'; id: string }
+/** The entry a review UI shows in detail. `chunk` picks a point's chunk, the first by default. */
+export type ReviewFocus = { kind: 'point' | 'test' | 'file'; id: string; chunk?: number }
 
 /** What a review UI shows in detail: a file, optionally narrowed to a range. */
 export type FocusTarget = { file: string; range?: LineRange; title: string; reviewed?: boolean }
 
 const CONTEXT_LINES = 3
 
-/** Reviewed counts of critical parts and tests. */
+/** Reviewed counts of review points and tests. */
 export const progress = (review: Review) => ({
-  parts: { done: review.criticalParts.filter(part => part.reviewed).length, total: review.criticalParts.length },
+  points: { done: review.points.filter(point => point.reviewed).length, total: review.points.length },
   tests: { done: review.tests.filter(test => test.reviewed).length, total: review.tests.length },
   batchable: batchableThreads(review).length,
 })
 
-/** Critical parts, most critical first. */
-export const rankedParts = (review: Review) => [...review.criticalParts].sort((a, b) => a.rank - b.rank)
+/** Review points, most critical first. */
+export const rankedPoints = (review: Review) => [...review.points].sort((a, b) => a.rank - b.rank)
+
+/** True when no added or deleted line of the diff falls inside the chunk's range: a context chunk. */
+export const isUnchangedChunk = (files: readonly DiffFile[], chunk: Chunk) => {
+  const file = files.find(candidate => candidate.path === chunk.file)
+  const inRange = (line: number) => line >= chunk.range.start && line <= chunk.range.end
+  return !(file?.hunks ?? []).some(hunk => {
+    const lines = hunkLines(hunk)
+    return lines.some((line, index) => {
+      if (line.kind === 'add') return inRange(line.line!)
+      if (line.kind !== 'delete') return false
+      const next = lines.slice(index).find(candidate => candidate.line !== undefined)?.line ?? hunk.newStart + hunk.newLines
+      return inRange(next) || inRange(next - 1)
+    })
+  })
+}
 
 /** The focused entry, `undefined` once it left the review. */
 export const focusTarget = (review: Review, focus: ReviewFocus | null): FocusTarget | undefined => {
   if (!focus) return undefined
-  if (focus.kind === 'part') {
-    const part = review.criticalParts.find(candidate => candidate.id === focus.id)
-    return part && { file: part.file, range: part.range, title: `#${part.rank} ${part.symbol ?? part.file} · ${part.reason}`, reviewed: part.reviewed }
+  if (focus.kind === 'point') {
+    const point = review.points.find(candidate => candidate.id === focus.id)
+    const chunk = point?.chunks[focus.chunk ?? 0]
+    return point && chunk && { file: chunk.file, range: chunk.range, title: `#${point.rank} ${point.title} · ${chunk.note}`, reviewed: point.reviewed }
   }
   if (focus.kind === 'test') {
     const test = review.tests.find(candidate => candidate.id === focus.id)

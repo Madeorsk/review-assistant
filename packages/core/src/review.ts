@@ -12,13 +12,20 @@ export const LineRangeSchema = z
   })
   .refine(range => range.end >= range.start, { message: 'end must not precede start', path: ['end'] })
 
-export const CriticalPartSchema = z.object({
-  id: z.string().min(1),
+/** A head-side line range of a file with a note on its role in the point. May lie outside the changed hunks, as context. */
+export const ChunkSchema = z.object({
   file: z.string().min(1),
   range: LineRangeSchema,
-  symbol: z.string().min(1).optional(),
+  note: z.string().min(1),
+})
+
+/** One concern of the change, explained through ordered chunks across files. */
+export const ReviewPointSchema = z.object({
+  id: z.string().min(1),
   rank: z.int().min(1),
-  reason: z.string().min(1),
+  title: z.string().min(1),
+  explanation: z.string().min(1),
+  chunks: z.array(ChunkSchema).min(1),
   reviewed: z.boolean(),
 })
 
@@ -71,7 +78,7 @@ export const ReviewSchema = z.object({
   branch: z.string().min(1),
   base: z.string().min(1),
   head: z.string().min(1),
-  criticalParts: z.array(CriticalPartSchema),
+  points: z.array(ReviewPointSchema),
   tests: z.array(TestEntrySchema),
   nonCriticalFiles: z.array(z.string().min(1)),
   threads: z.array(ThreadSchema),
@@ -80,7 +87,8 @@ export const ReviewSchema = z.object({
 })
 
 export type LineRange = z.infer<typeof LineRangeSchema>
-export type CriticalPart = z.infer<typeof CriticalPartSchema>
+export type Chunk = z.infer<typeof ChunkSchema>
+export type ReviewPoint = z.infer<typeof ReviewPointSchema>
 export type TestEntry = z.infer<typeof TestEntrySchema>
 export type Anchor = z.infer<typeof AnchorSchema>
 export type Message = z.infer<typeof MessageSchema>
@@ -99,12 +107,32 @@ export class InvalidReviewError extends Error {
   }
 }
 
+type LegacyPart = { id: string; file: string; range: LineRange; symbol?: string; rank: number; reason: string; reviewed: boolean }
+
+/** Turns each critical part of an older review document into a one-chunk point. Other values pass through. */
+const migrate = (input: unknown) => {
+  if (typeof input !== 'object' || input === null || !('criticalParts' in input) || 'points' in input) return input
+  const { criticalParts, ...rest } = input as { criticalParts: unknown }
+  if (!Array.isArray(criticalParts)) return input
+  return {
+    ...rest,
+    points: (criticalParts as LegacyPart[]).map(part => ({
+      id: part.id,
+      rank: part.rank,
+      title: part.symbol ?? part.file,
+      explanation: part.reason,
+      chunks: [{ file: part.file, range: part.range, note: part.reason }],
+      reviewed: part.reviewed,
+    })),
+  }
+}
+
 /**
- * Validates an unknown value as a review document.
+ * Validates an unknown value as a review document. An older document with critical parts gets one point per part.
  * Throws `InvalidReviewError` naming the first failing path.
  */
 export const parseReview = (input: unknown) => {
-  const result = ReviewSchema.safeParse(input)
+  const result = ReviewSchema.safeParse(migrate(input))
   if (result.success) return result.data
   const [issue] = result.error.issues
   throw new InvalidReviewError(issue.path.join('.'), issue.message)
@@ -112,7 +140,7 @@ export const parseReview = (input: unknown) => {
 
 export class UnknownEntryError extends Error {
   constructor(
-    readonly kind: 'critical part' | 'test',
+    readonly kind: 'review point' | 'test',
     readonly id: string,
   ) {
     super(`No ${kind} ${id}`)
@@ -121,6 +149,10 @@ export class UnknownEntryError extends Error {
 }
 
 const sameRange = (a: LineRange, b: LineRange) => a.start === b.start && a.end === b.end
+
+/** True when both lists hold the same chunks in the same order. */
+export const sameChunks = (a: readonly Chunk[], b: readonly Chunk[]) =>
+  a.length === b.length && a.every((chunk, index) => chunk.file === b[index].file && sameRange(chunk.range, b[index].range) && chunk.note === b[index].note)
 
 const applyChanges = <Entry extends { id: string; reviewed: boolean }, Change extends { id: string }>(
   kind: UnknownEntryError['kind'],
@@ -141,17 +173,12 @@ const applyChanges = <Entry extends { id: string; reviewed: boolean }, Change ex
 }
 
 /**
- * Moves or renames critical parts after a fix. A part whose range or symbol changes loses its "reviewed" check.
+ * Updates review points after a fix. A point whose chunks change loses its "reviewed" check.
  * Throws `UnknownEntryError` on an unknown id, leaving the review unchanged.
  */
-export const updateCriticalParts = (review: Review, changes: { id: string; range?: LineRange; symbol?: string }[]) => ({
+export const updateReviewPoints = (review: Review, changes: { id: string; title?: string; explanation?: string; chunks?: Chunk[] }[]) => ({
   ...review,
-  criticalParts: applyChanges(
-    'critical part',
-    review.criticalParts,
-    changes,
-    (part, change) => (change.range !== undefined && !sameRange(part.range, change.range)) || (change.symbol !== undefined && change.symbol !== part.symbol),
-  ),
+  points: applyChanges('review point', review.points, changes, (point, change) => change.chunks !== undefined && !sameChunks(point.chunks, change.chunks)),
 })
 
 /**

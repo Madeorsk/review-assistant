@@ -93,10 +93,10 @@ describe('HTTP API', () => {
   it('checks an entry as reviewed', async () => {
     const { call, service } = await setup()
     await service.start()
-    await service.setCriticalParts([{ file: 'a.ts', range: { start: 1, end: 1 }, rank: 1, reason: 'r' }])
-    const [{ id }] = (await service.read())!.criticalParts
-    expect((await call('/api/reviewed', { method: 'POST', body: { kind: 'part', id, reviewed: true } })).status).toBe(200)
-    expect((await service.read())!.criticalParts[0].reviewed).toBe(true)
+    await service.setReviewPoints([{ rank: 1, title: 't', explanation: 'e', chunks: [{ file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' }] }])
+    const [{ id }] = (await service.read())!.points
+    expect((await call('/api/reviewed', { method: 'POST', body: { kind: 'point', id, reviewed: true } })).status).toBe(200)
+    expect((await service.read())!.points[0].reviewed).toBe(true)
   })
 
   it('submits a batch, or 409 when nothing is validated', async () => {

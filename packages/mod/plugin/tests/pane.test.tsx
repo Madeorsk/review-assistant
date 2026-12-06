@@ -29,7 +29,7 @@ const review = (overrides: Record<string, unknown> = {}) =>
     branch: 'feat/x',
     base: 'base123',
     head: 'head456',
-    criticalParts: [{ id: 'p1', file: 'src/a.ts', range: { start: 2, end: 2 }, rank: 1, reason: 'Uppercases the value', reviewed: false }],
+    points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' }], reviewed: false }],
     tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 2, end: 2 }, title: 'uppercases two', reviewed: true }],
     nonCriticalFiles: ['README.md'],
     threads: [],
@@ -49,13 +49,14 @@ describe('review pane', () => {
       await ui.unmount()
     })
 
-    test(`lists ranked parts, tests, progress and collapsed non-critical files, on ${surface}`, async ($, on) => {
+    test(`lists ranked points with their chunks, tests, progress and collapsed non-critical files, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review())
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      expect(await ui.find({ type: 'Text', text: 'parts 0/1 · tests 1/1' })).toBeDefined()
-      expect((await ui.find({ key: 'part:p1' }))?.text).toContain('☐ #1 src/a.ts:2-2')
+      expect(await ui.find({ type: 'Text', text: 'points 0/1 · tests 1/1' })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: '☐ #1 Uppercase' })).toBeDefined()
+      expect((await ui.find({ key: 'point:p1:0' }))?.text).toContain('src/a.ts:2-2')
       expect((await ui.find({ key: 'test:t1' }))?.text).toContain('☑ uppercases two')
       expect(await ui.find({ key: 'file:README.md' })).toBeUndefined()
 
@@ -64,17 +65,17 @@ describe('review pane', () => {
       await ui.unmount()
     })
 
-    test(`checks a focused part as reviewed, on ${surface}`, async ($, on) => {
+    test(`checks the point of a focused chunk as reviewed, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review())
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'part:p1' })
+      await ui.press({ key: 'point:p1:0' })
       expect(await ui.find({ key: 'line:2' })).toBeDefined()
       await ui.press({ key: 'reviewed' })
 
-      expect(saved(files).criticalParts[0].reviewed).toBe(true)
-      expect(await ui.find({ type: 'Text', text: 'parts 1/1 · tests 1/1' })).toBeDefined()
+      expect(saved(files).points[0].reviewed).toBe(true)
+      expect(await ui.find({ type: 'Text', text: 'points 1/1 · tests 1/1' })).toBeDefined()
       await ui.unmount()
     })
 
@@ -83,7 +84,7 @@ describe('review pane', () => {
       files.set(REVIEW_PATH, review())
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'part:p1' })
+      await ui.press({ key: 'point:p1:0' })
       await ui.press({ key: 'line:2' })
       await ui.press({ key: 'comment' })
       await ui.input({ key: 'composer:text', text: 'Why uppercase?' })
@@ -100,7 +101,7 @@ describe('review pane', () => {
       files.set(REVIEW_PATH, review())
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'part:p1' })
+      await ui.press({ key: 'point:p1:0' })
       await ui.press({ key: 'comment' })
       await ui.press({ key: 'composer:kind' })
       expect(await ui.find({ key: 'composer:apply-now' })).toBeUndefined()
@@ -115,7 +116,7 @@ describe('review pane', () => {
       files.set(REVIEW_PATH, review({ threads: [thread()] }))
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'part:p1' })
+      await ui.press({ key: 'point:p1:0' })
       expect((await ui.find({ type: 'Text', text: /Lowercase it\./ }))?.text).toBeDefined()
       await ui.press({ key: 'thread:th1:validate' })
       expect(saved(files).threads[0].status).toBe('validated')
@@ -131,7 +132,7 @@ describe('review pane', () => {
       files.set(REVIEW_PATH, review({ threads: [thread({ status: 'solved' })] }))
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'part:p1' })
+      await ui.press({ key: 'point:p1:0' })
       expect(await ui.find({ type: 'Text', text: 'TWO' })).toBeDefined()
       expect(await ui.find({ key: 'thread:th1:reply' })).toBeUndefined()
       expect(await ui.find({ key: 'thread:th1:solve' })).toBeUndefined()

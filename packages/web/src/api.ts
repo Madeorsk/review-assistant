@@ -32,7 +32,7 @@ export const api = {
   validate: (threadId: string) => post(`/api/threads/${threadId}/validate`),
   setApplyNow: (threadId: string, applyNow: boolean) => post(`/api/threads/${threadId}/apply-now`, { applyNow }),
   solve: (threadId: string) => post(`/api/threads/${threadId}/solve`),
-  setReviewed: (kind: 'part' | 'test', id: string, reviewed: boolean) => post('/api/reviewed', { kind, id, reviewed }),
+  setReviewed: (kind: 'point' | 'test', id: string, reviewed: boolean) => post('/api/reviewed', { kind, id, reviewed }),
   submitBatch: () => post('/api/batches'),
 }
 

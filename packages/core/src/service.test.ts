@@ -34,7 +34,7 @@ describe('review service user actions', () => {
   it('refuses to check an unknown entry', async () => {
     const { service } = setupService()
     await service.start()
-    await expect(service.user.setReviewed({ kind: 'part', id: 'nope' }, true)).rejects.toBeInstanceOf(UnknownEntryError)
+    await expect(service.user.setReviewed({ kind: 'point', id: 'nope' }, true)).rejects.toBeInstanceOf(UnknownEntryError)
   })
 
   it('submits a batch of validated batched threads', async () => {

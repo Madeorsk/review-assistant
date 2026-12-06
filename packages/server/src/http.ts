@@ -30,7 +30,7 @@ const CommentBody = z.object({ anchor: AnchorSchema, kind: z.enum(['live', 'batc
 const TextBody = z.object({ text: z.string().min(1) })
 const OptionalTextBody = z.object({ text: z.string().min(1).optional() })
 const ApplyNowBody = z.object({ applyNow: z.boolean() })
-const ReviewedBody = z.object({ kind: z.enum(['part', 'test']), id: z.string().min(1), reviewed: z.boolean() })
+const ReviewedBody = z.object({ kind: z.enum(['point', 'test']), id: z.string().min(1), reviewed: z.boolean() })
 
 const readJson = async (request: IncomingMessage) => {
   let size = 0
