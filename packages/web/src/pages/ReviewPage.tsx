@@ -12,7 +12,7 @@ import { useNavigation } from '../components/useNavigation.ts'
 const SECTION_TITLE = 'mt-5 mb-1.5 px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase'
 
 const SHORTCUTS = [
-  ['j / k', 'next, previous'],
+  ['↓ ↑ / j k', 'next, previous'],
   ['Enter / Space', 'reviewed, collapses'],
   ['c', 'comment'],
   ['o', 'OK'],
@@ -50,7 +50,7 @@ const Progress = ({ label, done, total }: { label: string; done: number; total: 
 /**
  * The review of the branch the server runs in: a sidebar with progress, ranked points, tests and non-critical files,
  * and either every point stacked, the focused one standing out, or the tests, or a file, with peek cards under them.
- * Keys: j/k next and previous point or test, Enter or Space checks the focused point, c comments on its focused chunk,
+ * Keys: Down/Up (outside code) or j/k next and previous point or test, Enter or Space checks the focused point, c comments on its focused chunk,
  * o marks the focused test OK and h challenges it.
  */
 export const ReviewPage = () => {
@@ -73,11 +73,14 @@ export const ReviewPage = () => {
   keys.current = event => {
     if (state.status !== 'ready' || event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
     const { review } = state
+    const inCode = event.target instanceof Element && !!event.target.closest('.cm-editor')
     const point = focus?.kind === 'point' ? review.points.find(candidate => candidate.id === focus.id) : undefined
     const test = focus?.kind === 'test' ? review.tests.find(candidate => candidate.id === focus.id) : undefined
     const handlers: Record<string, (() => void) | undefined> = {
       j: () => setFocus(stepFocus(review, focus, 1)),
       k: () => setFocus(stepFocus(review, focus, -1)),
+      ArrowDown: inCode ? undefined : () => setFocus(stepFocus(review, focus, 1)),
+      ArrowUp: inCode ? undefined : () => setFocus(stepFocus(review, focus, -1)),
       Enter: point && (() => act(() => api.setReviewed(point.id, !point.reviewed))),
       ' ': point && (() => act(() => api.setReviewed(point.id, !point.reviewed))),
       c: point && (() => setSignal(last => ({ focus: focus!, count: (last?.count ?? 0) + 1 }))),

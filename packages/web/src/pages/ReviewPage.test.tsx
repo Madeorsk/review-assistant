@@ -214,6 +214,26 @@ describe('ReviewPage', () => {
       expect(focused()).toBe('Exports both')
     })
 
+    it('moves between points with the Down and Up arrows', async () => {
+      render(<ReviewPage />)
+      await screen.findByText('points 1/2 · tests 0/1')
+      await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+      expect(point('Exports both')).toHaveAttribute('aria-current', 'true')
+      await userEvent.keyboard('{ArrowUp}')
+      expect(point('Changes b')).toHaveAttribute('aria-current', 'true')
+    })
+
+    it('leaves the arrows to the code view when it has the focus', async () => {
+      render(<ReviewPage />)
+      await screen.findByText('points 1/2 · tests 0/1')
+      await userEvent.keyboard('j')
+      const card = await chunk()
+      await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
+      ;(card.querySelector('.cm-content') as HTMLElement).focus()
+      await userEvent.keyboard('{ArrowDown}')
+      expect(point('Changes b')).toHaveAttribute('aria-current', 'true')
+    })
+
     it('checks the focused point with Enter or Space, and unchecks a checked one', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
