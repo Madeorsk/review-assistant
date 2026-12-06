@@ -34,11 +34,16 @@ export const subtractRange = (ranges: readonly LineRange[], from: number, to: nu
     return [...(from > range.start ? [{ start: range.start, end: from - 1 }] : []), ...(to < range.end ? [{ start: to + 1, end: range.end }] : [])]
   })
 
-/** Lines outside `shown`, as ranges to hide in a document of `lineCount` lines. Nothing hidden without `shown`. */
-export const hiddenAround = (lineCount: number, shown?: LineRange): LineRange[] =>
-  shown
-    ? [...(shown.start > 1 ? [{ start: 1, end: shown.start - 1 }] : []), ...(shown.end < lineCount ? [{ start: shown.end + 1, end: lineCount }] : [])]
-    : []
+/** `range` cut to a document of `lineCount` lines, `undefined` when it lies past the end. */
+export const clampRange = (range: LineRange, lineCount: number): LineRange | undefined =>
+  range.start > lineCount ? undefined : { start: range.start, end: Math.min(range.end, lineCount) }
+
+/** Lines outside `shown`, as ranges to hide in a document of `lineCount` lines. Nothing hidden without `shown`, or when it lies past the end. */
+export const hiddenAround = (lineCount: number, shown?: LineRange): LineRange[] => {
+  const visible = shown && clampRange(shown, lineCount)
+  if (!visible) return []
+  return [...(visible.start > 1 ? [{ start: 1, end: visible.start - 1 }] : []), ...(visible.end < lineCount ? [{ start: visible.end + 1, end: lineCount }] : [])]
+}
 
 /** Shows the hidden lines `from`..`to`. */
 export const revealLines = StateEffect.define<{ from: number; to: number }>()

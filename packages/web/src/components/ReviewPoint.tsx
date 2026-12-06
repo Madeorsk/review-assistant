@@ -15,7 +15,18 @@ type Shared = {
   act: (action: () => Promise<unknown>) => void
 }
 
-const ChunkCard = ({ chunk, step, total, focused, review, files, navigation, openInEditor, act }: Shared & { chunk: Chunk; step: number; total: number; focused: boolean }) => {
+const ChunkCard = ({
+  chunk,
+  step,
+  total,
+  focused,
+  commentSignal,
+  review,
+  files,
+  navigation,
+  openInEditor,
+  act,
+}: Shared & { chunk: Chunk; step: number; total: number; focused: boolean; commentSignal?: number }) => {
   const text = useFileText(chunk.file, review.head)
   const { cardRef, onView } = useNavigableCard(navigation, chunk.file)
   const label = `${chunk.file}:${chunk.range.start}-${chunk.range.end}`
@@ -47,6 +58,7 @@ const ChunkCard = ({ chunk, step, total, focused, review, files, navigation, ope
           extensions={navigation?.extensionsFor(chunk.file)}
           onView={onView}
           act={act}
+          commentSignal={commentSignal}
         />
       )}
     </section>
@@ -56,8 +68,9 @@ const ChunkCard = ({ chunk, step, total, focused, review, files, navigation, ope
 /**
  * A review point: title, explanation, reviewed check, then each chunk as code limited to its lines,
  * where lines can be selected to comment and threads show under their lines. `focusedChunk` scrolls to that chunk.
+ * Each new `commentSignal` opens a comment on the whole focused chunk, the first by default.
  */
-export const ReviewPoint = ({ point, focusedChunk, ...shared }: Shared & { point: Point; focusedChunk?: number }) => {
+export const ReviewPoint = ({ point, focusedChunk, commentSignal, ...shared }: Shared & { point: Point; focusedChunk?: number; commentSignal?: number }) => {
   return (
     <article aria-label={point.title} className="grid gap-4">
       <header className="grid gap-1.5">
@@ -70,7 +83,10 @@ export const ReviewPoint = ({ point, focusedChunk, ...shared }: Shared & { point
         <p className="max-w-[70ch] text-sm text-muted-foreground">{point.explanation}</p>
       </header>
       {point.chunks.map((chunk, index) => (
-        <ChunkCard key={`${index}:${chunk.file}:${chunk.range.start}`} chunk={chunk} step={index + 1} total={point.chunks.length} focused={focusedChunk === index} {...shared} />
+        <ChunkCard key={`${index}:${chunk.file}:${chunk.range.start}`} chunk={chunk} step={index + 1} total={point.chunks.length} focused={focusedChunk === index}
+          commentSignal={index === (focusedChunk ?? 0) ? commentSignal : undefined}
+          {...shared}
+        />
       ))}
     </article>
   )

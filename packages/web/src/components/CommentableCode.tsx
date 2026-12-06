@@ -1,8 +1,9 @@
 import { anchorLabel, type DiffHunk, type LineRange, type Review } from '@review-assistant/core'
 import type { Extension } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api.ts'
+import { clampRange } from './code-extensions.ts'
 import { CodeView, type CodeBlock } from './CodeView.tsx'
 import { Composer, ThreadView } from './ThreadView.tsx'
 
@@ -19,14 +20,23 @@ type Props = {
   className?: string
   /** Runs a server action, then reloads the review. */
   act: (action: () => Promise<unknown>) => void
+  /** Each new value selects the shown lines and puts the cursor in the comment box. */
+  commentSignal?: number
 }
 
 const overlaps = (a: LineRange, b: LineRange) => a.start <= b.end && a.end >= b.start
 
 /** A code view where selected lines open a comment composer and threads show under the lines they are anchored on. */
-export const CommentableCode = ({ review, file, text, hunks, range, extensions, onView, className, act }: Props) => {
+export const CommentableCode = ({ review, file, text, hunks, range, extensions, onView, className, act, commentSignal }: Props) => {
   const [selection, setSelection] = useState<LineRange>()
+  const [focusComposer, setFocusComposer] = useState(false)
   const lines = text.split('\n')
+
+  useEffect(() => {
+    if (!commentSignal) return
+    setSelection(clampRange(range ?? { start: 1, end: lines.length }, lines.length))
+    setFocusComposer(true)
+  }, [commentSignal])
 
   const blocks: CodeBlock[] = review.threads.flatMap(thread => {
     const { anchor } = thread
@@ -56,6 +66,7 @@ export const CommentableCode = ({ review, file, text, hunks, range, extensions, 
         <div className="px-3 font-sans">
           <Composer
             rangeLabel={`${file}:${selection.start}-${selection.end}`}
+            autoFocus={focusComposer}
             onSubmit={comment =>
               act(async () => {
                 const snippet = lines.slice(selection.start - 1, selection.end).join('\n')
@@ -76,7 +87,10 @@ export const CommentableCode = ({ review, file, text, hunks, range, extensions, 
       hunks={hunks}
       range={range}
       selection={selection}
-      onSelectionChange={setSelection}
+      onSelectionChange={next => {
+        setSelection(next)
+        setFocusComposer(false)
+      }}
       blocks={blocks}
       extensions={extensions}
       onView={onView}

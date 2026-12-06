@@ -1,5 +1,5 @@
-import { progress, rankedPoints, type ReviewFocus } from '@review-assistant/core'
-import { useState, type ReactNode } from 'react'
+import { progress, rankedPoints, type Review, type ReviewFocus } from '@review-assistant/core'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { api, useReview, useWorkspace } from '../api.ts'
@@ -9,18 +9,52 @@ import { ReviewPoint } from '../components/ReviewPoint.tsx'
 import { TestList } from '../components/TestList.tsx'
 import { useNavigation } from '../components/useNavigation.ts'
 
-const VERDICT_MARK = { none: '☐', ok: '✓', challenged: '⚑' }
+const SECTION_TITLE = 'mt-5 mb-1.5 px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase'
 
-const SECTION_TITLE = 'mt-4 mb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase first:mt-0'
+const SHORTCUTS = [
+  ['j / k', 'next, previous'],
+  ['x', 'reviewed'],
+  ['c', 'comment'],
+  ['o', 'OK'],
+  ['h', 'challenge'],
+] as const
 
-const sameFocus = (a: ReviewFocus | null, b: ReviewFocus) => a?.kind === b.kind && a.id === b.id && a.chunk === b.chunk
+/** The point or test `delta` steps from the focused one, wrapping around; the first one when nothing of that kind is focused. */
+export const stepFocus = (review: Review, focus: ReviewFocus | null, delta: number): ReviewFocus | null => {
+  const ids = focus?.kind === 'test' ? review.tests.map(test => test.id) : rankedPoints(review).map(point => point.id)
+  if (!ids.length) return focus
+  const kind = focus?.kind === 'test' ? 'test' : 'point'
+  const index = focus?.kind === kind ? ids.indexOf(focus.id) : -1
+  const next = index < 0 ? 0 : (index + delta + ids.length) % ids.length
+  return { kind, id: ids[next] }
+}
 
-/** The review of the branch the server runs in: review points, tests, non-critical files, and the focused entry's code and threads. */
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
+
+const Progress = ({ label, done, total }: { label: string; done: number; total: number }) => (
+  <div className="grid gap-1">
+    <div className="flex justify-between text-xs">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="tabular-nums">{`${done}/${total}`}</span>
+    </div>
+    <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+      <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+    </div>
+  </div>
+)
+
+/**
+ * The review of the branch the server runs in: a sidebar with progress, ranked points, tests and non-critical files,
+ * and the focused entry with its code, threads and peek cards. Keys: j/k next and previous point or test, x reviewed,
+ * c comment on the focused chunk, o OK and h challenge on the focused test.
+ */
 export const ReviewPage = () => {
   const { state, reload } = useReview()
   const [focus, setFocus] = useState<ReviewFocus | null>(null)
   const [showNonCritical, setShowNonCritical] = useState(false)
   const [error, setError] = useState<string>()
+  const [signal, setSignal] = useState<{ focus: ReviewFocus; count: number }>()
   const workspace = useWorkspace()
   const { navigation, peeks, closePeek } = useNavigation(workspace)
 
@@ -31,6 +65,31 @@ export const ReviewPage = () => {
       .catch(failure => setError(failure instanceof Error ? failure.message : String(failure)))
   }
 
+  const keys = useRef<(event: KeyboardEvent) => void>(undefined)
+  keys.current = event => {
+    if (state.status !== 'ready' || event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
+    const { review } = state
+    const point = focus?.kind === 'point' ? review.points.find(candidate => candidate.id === focus.id) : undefined
+    const test = focus?.kind === 'test' ? review.tests.find(candidate => candidate.id === focus.id) : undefined
+    const handlers: Record<string, (() => void) | undefined> = {
+      j: () => setFocus(stepFocus(review, focus, 1)),
+      k: () => setFocus(stepFocus(review, focus, -1)),
+      x: point && (() => act(() => api.setReviewed(point.id, !point.reviewed))),
+      c: point && (() => setSignal(last => ({ focus: focus!, count: (last?.count ?? 0) + 1 }))),
+      o: test && (() => act(() => api.setVerdict(test.id, test.verdict === 'ok' ? 'none' : 'ok'))),
+      h: test && (() => setSignal(last => ({ focus: focus!, count: (last?.count ?? 0) + 1 }))),
+    }
+    const handler = handlers[event.key]
+    if (!handler) return
+    event.preventDefault()
+    handler()
+  }
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => keys.current?.(event)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   if (state.status === 'loading') return <p className="p-6 text-muted-foreground">Loading the review…</p>
   if (state.status === 'missing') return <p className="p-6">{state.message}</p>
   if (state.status === 'error') return <p className="p-6 text-destructive">{`Review unavailable: ${state.message}`}</p>
@@ -38,12 +97,17 @@ export const ReviewPage = () => {
   const { review, files } = state
   const stats = progress(review)
   const focusedPoint = focus?.kind === 'point' ? review.points.find(point => point.id === focus.id) : undefined
-  const entry = (key: ReviewFocus, label: ReactNode) => (
-    <li key={`${key.kind}:${key.id}:${key.chunk ?? ''}`}>
+  const focusSignal = signal && signal.focus === focus ? signal.count : undefined
+  const counts = { ok: 0, challenged: 0, none: 0 }
+  for (const test of review.tests) counts[test.verdict]++
+
+  const entry = (key: string, isActive: boolean, onClick: () => void, label: ReactNode) => (
+    <li key={key}>
       <button
         type="button"
-        className={cn('grid w-full gap-0.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted', sameFocus(focus, key) && 'bg-line-selected hover:bg-line-selected')}
-        onClick={() => setFocus(key)}
+        aria-current={isActive || undefined}
+        className={cn('grid w-full gap-0.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted', isActive && 'bg-line-selected hover:bg-line-selected')}
+        onClick={onClick}
       >
         {label}
       </button>
@@ -69,36 +133,51 @@ export const ReviewPage = () => {
         </p>
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <nav className="shrink-0 overflow-y-auto border-b p-3 md:w-85 md:border-r md:border-b-0" aria-label="Review entries">
+        <nav className="flex shrink-0 flex-col overflow-y-auto border-b p-3 md:w-85 md:border-r md:border-b-0" aria-label="Review entries">
+          <div className="grid gap-2.5 px-2">
+            <Progress label="Points reviewed" done={stats.points.done} total={stats.points.total} />
+            <Progress label="Tests judged" done={stats.tests.done} total={stats.tests.total} />
+          </div>
           <h3 className={SECTION_TITLE}>Review points</h3>
           <ul>
             {rankedPoints(review).map(point => (
-              <li key={`point:${point.id}`} className="mb-1">
-                <span className="px-2 text-sm font-medium">{`${point.reviewed ? '☑' : '☐'} #${point.rank} ${point.title}`}</span>
-                <ul className="pl-3">
-                  {point.chunks.map((chunk, index) =>
-                    entry(
-                      { kind: 'point', id: point.id, chunk: index },
-                      <>
-                        <span>{`${chunk.file}:${chunk.range.start}-${chunk.range.end}`}</span>
-                        <span className="text-xs text-muted-foreground">{chunk.note}</span>
-                      </>,
-                    ),
+              <li key={point.id}>
+                <ul>
+                  {entry(
+                    `point:${point.id}`,
+                    focusedPoint?.id === point.id,
+                    () => setFocus({ kind: 'point', id: point.id }),
+                    <span className="flex gap-2">
+                      <span aria-label={point.reviewed ? 'reviewed' : 'not reviewed'}>{point.reviewed ? '☑' : '☐'}</span>
+                      <span>{`#${point.rank} ${point.title}`}</span>
+                    </span>,
                   )}
                 </ul>
+                {focusedPoint?.id === point.id && point.chunks.length > 1 ? (
+                  <ul className="mb-1 pl-7">
+                    {point.chunks.map((chunk, index) =>
+                      entry(
+                        `chunk:${point.id}:${index}`,
+                        false,
+                        () => setFocus({ kind: 'point', id: point.id, chunk: index }),
+                        <span className="font-mono text-xs text-muted-foreground">{`${chunk.file}:${chunk.range.start}-${chunk.range.end}`}</span>,
+                      ),
+                    )}
+                  </ul>
+                ) : null}
               </li>
             ))}
           </ul>
           <h3 className={SECTION_TITLE}>Tests</h3>
           <ul>
-            {review.tests.map(test =>
-              entry(
-                { kind: 'test', id: test.id },
-                <>
-                  <span>{`${VERDICT_MARK[test.verdict]} ${test.title}`}</span>
-                  {test.summary ? <span className="text-xs text-muted-foreground">{test.summary}</span> : null}
-                </>,
-              ),
+            {entry(
+              'tests',
+              focus?.kind === 'test',
+              () => review.tests[0] && setFocus(focus?.kind === 'test' ? focus : { kind: 'test', id: review.tests[0].id }),
+              <>
+                <span>{`${review.tests.length} tests`}</span>
+                <span className="text-xs text-muted-foreground">{`✓ ${counts.ok} OK · ⚑ ${counts.challenged} challenged · ${counts.none} to judge`}</span>
+              </>,
             )}
           </ul>
           <Button
@@ -111,7 +190,23 @@ export const ReviewPage = () => {
           >
             {`${showNonCritical ? '▾' : '▸'} Non-critical files (${review.nonCriticalFiles.length})`}
           </Button>
-          {showNonCritical ? <ul>{review.nonCriticalFiles.map(file => entry({ kind: 'file', id: file }, <span>{file}</span>))}</ul> : null}
+          {showNonCritical ? (
+            <ul>
+              {review.nonCriticalFiles.map(file =>
+                entry(`file:${file}`, focus?.kind === 'file' && focus.id === file, () => setFocus({ kind: 'file', id: file }), <span className="font-mono text-xs">{file}</span>),
+              )}
+            </ul>
+          ) : null}
+          <dl aria-label="Keyboard shortcuts" className="mt-auto grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 px-2 pt-6 text-xs text-muted-foreground">
+            {SHORTCUTS.map(([key, action]) => (
+              <div key={key} className="contents">
+                <dt>
+                  <kbd className="rounded border px-1 font-mono">{key}</kbd>
+                </dt>
+                <dd>{action}</dd>
+              </div>
+            ))}
+          </dl>
         </nav>
         <main className="flex-1 overflow-y-auto px-6 py-4">
           <div className="grid gap-4">
@@ -119,6 +214,7 @@ export const ReviewPage = () => {
               <ReviewPoint
                 point={focusedPoint}
                 focusedChunk={focus?.chunk}
+                commentSignal={focusSignal}
                 review={review}
                 files={files}
                 navigation={navigation}
@@ -126,13 +222,13 @@ export const ReviewPage = () => {
                 act={act}
               />
             ) : focus?.kind === 'test' ? (
-              <TestList focusedTest={focus.id} review={review} files={files} navigation={navigation} act={act} />
+              <TestList focusedTest={focus.id} challengeSignal={focusSignal} review={review} files={files} navigation={navigation} act={act} />
             ) : focus?.kind === 'file' ? (
               <FileCard review={review} file={focus.id} files={files} navigation={navigation} openInEditor={!!workspace?.openInEditor} act={act} />
             ) : focus ? (
               <p className="text-muted-foreground">This entry left the review.</p>
             ) : (
-              <p className="text-muted-foreground">Pick a review point, a test or a file.</p>
+              <p className="text-muted-foreground">Pick a review point, the tests or a file. Press j to start.</p>
             )}
             {peeks.map(file => (
               <PeekCard

@@ -1,5 +1,5 @@
 import type { Thread } from '@review-assistant/core'
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -7,12 +7,27 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 
+/** Frames to wait for a composer drawn inside code to reach the page before giving up on focusing it. */
+const MAX_FOCUS_FRAMES = 60
+
 const badges = (thread: Thread) =>
   [thread.kind, thread.status, thread.applyNow && 'apply now', thread.autoApplied && 'auto-applied'].filter(Boolean) as string[]
 
 /** A text box with a submit button. Clears after submitting; blank text is not submitted. */
-const MessageForm = ({ label, submitLabel, onSubmit }: { label: string; submitLabel: string; onSubmit: (text: string) => void }) => {
+const MessageForm = ({ label, submitLabel, onSubmit, autoFocus }: { label: string; submitLabel: string; onSubmit: (text: string) => void; autoFocus?: boolean }) => {
   const [text, setText] = useState('')
+  const box = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (!autoFocus) return
+    let frame = 0
+    let tries = 0
+    const focusOnceShown = () => {
+      if (box.current?.isConnected) return box.current.focus()
+      if (++tries < MAX_FOCUS_FRAMES) frame = requestAnimationFrame(focusOnceShown)
+    }
+    frame = requestAnimationFrame(focusOnceShown)
+    return () => cancelAnimationFrame(frame)
+  }, [autoFocus])
   return (
     <form
       className="grid gap-2"
@@ -23,7 +38,7 @@ const MessageForm = ({ label, submitLabel, onSubmit }: { label: string; submitLa
         setText('')
       }}
     >
-      <Textarea aria-label={label} placeholder={label} value={text} onChange={event => setText(event.target.value)} rows={3} />
+      <Textarea aria-label={label} placeholder={label} value={text} onChange={event => setText(event.target.value)} rows={3} ref={box} />
       <Button type="submit" size="sm" className="justify-self-end">
         {submitLabel}
       </Button>
@@ -90,11 +105,13 @@ export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, on
 
 type ComposerProps = {
   rangeLabel: string
+  /** Puts the cursor in the comment box when the composer appears. */
+  autoFocus?: boolean
   onSubmit: (comment: { kind: Thread['kind']; applyNow: boolean; text: string }) => void
 }
 
 /** The form opening a thread on a selected range: live or batched, apply now for live comments. */
-export const Composer = ({ rangeLabel, onSubmit }: ComposerProps) => {
+export const Composer = ({ rangeLabel, onSubmit, autoFocus }: ComposerProps) => {
   const [kind, setKind] = useState<Thread['kind']>('live')
   const [applyNow, setApplyNow] = useState(false)
   const applyNowId = useId()
@@ -125,7 +142,7 @@ export const Composer = ({ rangeLabel, onSubmit }: ComposerProps) => {
           </div>
         ) : null}
       </div>
-      <MessageForm label="Comment" submitLabel="Comment" onSubmit={text => onSubmit({ kind, applyNow: kind === 'live' && applyNow, text })} />
+      <MessageForm label="Comment" submitLabel="Comment" autoFocus={autoFocus} onSubmit={text => onSubmit({ kind, applyNow: kind === 'live' && applyNow, text })} />
     </section>
   )
 }

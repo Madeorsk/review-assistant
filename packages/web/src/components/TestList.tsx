@@ -36,7 +36,7 @@ const TestCode = ({ test, review, files, navigation, act }: Shared & { test: Tes
   )
 }
 
-const TestRow = ({ test, focused, ...shared }: Shared & { test: TestEntry; focused: boolean }) => {
+const TestRow = ({ test, focused, challengeSignal, ...shared }: Shared & { test: TestEntry; focused: boolean; challengeSignal?: number }) => {
   const { review, act } = shared
   const [isChallenging, setIsChallenging] = useState(false)
   const [showCode, setShowCode] = useState(false)
@@ -47,6 +47,10 @@ const TestRow = ({ test, focused, ...shared }: Shared & { test: TestEntry; focus
   useEffect(() => {
     if (focused) row.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [focused])
+
+  useEffect(() => {
+    if (challengeSignal) setIsChallenging(true)
+  }, [challengeSignal])
 
   return (
     <li ref={row} aria-label={test.title} className={cn('grid gap-2 rounded-xl border bg-card p-3', focused && 'border-primary/50')}>
@@ -86,6 +90,7 @@ const TestRow = ({ test, focused, ...shared }: Shared & { test: TestEntry; focus
       {isChallenging ? (
         <Composer
           rangeLabel={`test: ${test.title}`}
+          autoFocus
           onSubmit={comment =>
             act(async () => {
               await api.challenge(test.id, comment)
@@ -112,14 +117,15 @@ const TestRow = ({ test, focused, ...shared }: Shared & { test: TestEntry; focus
 
 /**
  * The tests of the review: title, detail when present and file, an OK toggle and a Challenge opening a composer
- * whose thread then shows under the test. `focusedTest` scrolls to that test. Each test's code shows on demand.
+ * whose thread then shows under the test. `focusedTest` scrolls to that test, and each new `challengeSignal` opens its challenge.
+ * Each test's code shows on demand.
  */
-export const TestList = ({ focusedTest, ...shared }: Shared & { focusedTest?: string }) => (
+export const TestList = ({ focusedTest, challengeSignal, ...shared }: Shared & { focusedTest?: string; challengeSignal?: number }) => (
   <section aria-label="Tests" className="grid gap-3">
     <h2 className="text-lg font-semibold tracking-tight">Tests</h2>
     <ul className="grid gap-2">
       {shared.review.tests.map(test => (
-        <TestRow key={test.id} test={test} focused={focusedTest === test.id} {...shared} />
+        <TestRow key={test.id} test={test} focused={focusedTest === test.id} challengeSignal={focusedTest === test.id ? challengeSignal : undefined} {...shared} />
       ))}
     </ul>
   </section>

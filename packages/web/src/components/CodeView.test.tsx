@@ -156,3 +156,13 @@ describe('diffMarks', () => {
     expect(marks(['@@ -1,1 +1,3 @@', ' a', '+b', '+c']).added).toEqual([2, 3])
   })
 })
+
+describe('ranges past the end of the file', () => {
+  it('shows the lines that exist when a range runs past the end, and the whole file when it starts past it', () => {
+    const { unmount } = render(<Harness range={{ start: 11, end: 40 }} />)
+    expect(lineTexts()).toEqual(['const v11 = 11', 'const v12 = 12'])
+    unmount()
+    render(<Harness range={{ start: 30, end: 40 }} />)
+    expect(lineTexts()).toHaveLength(12)
+  })
+})

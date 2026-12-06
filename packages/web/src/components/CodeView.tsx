@@ -20,7 +20,7 @@ type Props = {
   hunks: readonly DiffHunk[]
   /** Lines to show; the others hide behind "N hidden lines" bars. The whole file without it. */
   range?: LineRange
-  /** Lines selected for a comment. Setting it to `undefined` clears the selection in the view. */
+  /** Lines selected for a comment. Setting other lines selects them in the view and scrolls to them; `undefined` clears the selection. */
   selection?: LineRange
   onSelectionChange: (selection: LineRange | undefined) => void
   blocks?: readonly CodeBlock[]
@@ -113,10 +113,18 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
   }, [view, slotKeys])
 
   useEffect(() => {
-    if (!view || selection) return
+    if (!view) return
     const { main } = view.state.selection
-    if (!main.empty) view.dispatch({ selection: { anchor: main.head } })
-  }, [view, selection])
+    if (!selection) {
+      if (!main.empty) view.dispatch({ selection: { anchor: main.head } })
+      return
+    }
+    const shown = selectedLines(view.state)
+    if (shown?.start === selection.start && shown.end === selection.end) return
+    const { doc } = view.state
+    if (selection.end > doc.lines) return
+    view.dispatch({ selection: { anchor: doc.line(selection.start).from, head: doc.line(selection.end).to }, scrollIntoView: true })
+  }, [view, selection?.start, selection?.end])
 
   useLayoutEffect(() => {
     view?.requestMeasure()

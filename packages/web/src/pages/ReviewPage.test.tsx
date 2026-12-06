@@ -77,15 +77,15 @@ describe('ReviewPage', () => {
     expect(await screen.findByText(/Run \/code-review-start/)).toBeInTheDocument()
   })
 
-  it('lists ranked points with their chunks, tests, progress, and collapsed non-critical files', async () => {
+  it('lists progress, ranked points with their checks, test verdict counts, and collapsed non-critical files', async () => {
     render(<ReviewPage />)
     expect(await screen.findByText('points 1/2 · tests 0/1')).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Review entries' })
-    const text = nav.textContent!
-    expect(text.indexOf('☐ #1 Changes b')).toBeGreaterThanOrEqual(0)
-    expect(text.indexOf('☐ #1 Changes b')).toBeLessThan(text.indexOf('☑ #2 Exports both'))
-    expect(within(nav).getByRole('button', { name: /src\/a\.ts:2-2\s*New value/ })).toBeInTheDocument()
-    expect(within(nav).getByText('Pins new value')).toBeInTheDocument()
+    const points = within(nav).getAllByRole('button', { name: /#\d+ / })
+    expect(points.map(button => button.textContent)).toEqual(['☐#1 Changes b', '☑#2 Exports both'])
+    expect(within(nav).getByText('Points reviewed').parentElement).toHaveTextContent('1/2')
+    expect(within(nav).getByText('Tests judged').parentElement).toHaveTextContent('0/1')
+    expect(within(nav).getByRole('button', { name: /1 tests/ })).toHaveTextContent('✓ 0 OK · ⚑ 0 challenged · 1 to judge')
     expect(within(nav).queryByText('README.md')).not.toBeInTheDocument()
 
     await userEvent.click(within(nav).getByRole('button', { name: /Non-critical files \(1\)/ }))
@@ -94,7 +94,7 @@ describe('ReviewPage', () => {
 
   it('shows the focused point with its chunk code and checks it as reviewed', async () => {
     render(<ReviewPage />)
-    await userEvent.click(await screen.findByRole('button', { name: /src\/a\.ts:2-2/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /#1 Changes b/ }))
     expect(screen.getByRole('heading', { name: '#1 Changes b' })).toBeInTheDocument()
     const card = await chunk()
     await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
@@ -106,7 +106,7 @@ describe('ReviewPage', () => {
 
   it('opens a thread on the selected lines with their snippet', async () => {
     render(<ReviewPage />)
-    await userEvent.click(await screen.findByRole('button', { name: /src\/a\.ts:2-2/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /#1 Changes b/ }))
     const card = await chunk()
     await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
     const view = EditorView.findFromDOM(card.querySelector('.cm-editor') as HTMLElement)!
@@ -128,7 +128,7 @@ describe('ReviewPage', () => {
 
   it('shows the test list when a test is picked', async () => {
     render(<ReviewPage />)
-    await userEvent.click(await screen.findByRole('button', { name: /b is 3/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /1 tests/ }))
     const tests = screen.getByRole('region', { name: 'Tests' })
     expect(within(tests).getByRole('listitem', { name: 'b is 3' })).toHaveTextContent('src/a.test.ts:1-1')
   })
@@ -156,7 +156,7 @@ describe('ReviewPage', () => {
       ],
     })
     render(<ReviewPage />)
-    await userEvent.click(await screen.findByRole('button', { name: /src\/a\.ts:2-2/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /#1 Changes b/ }))
     await userEvent.click(await screen.findByRole('button', { name: 'Validate proposal' }))
     expect(posts().at(-1)).toMatchObject({ path: '/api/threads/th1/validate' })
 
@@ -192,6 +192,72 @@ describe('ReviewPage', () => {
     review = aReview()
     await userEvent.click(await screen.findByRole('button', { name: 'Submit batch (1)' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('No validated batched thread to submit')
+  })
+
+  describe('keyboard', () => {
+    it('moves to the next and previous point with j and k, wrapping around', async () => {
+      render(<ReviewPage />)
+      await screen.findByText('points 1/2 · tests 0/1')
+      await userEvent.keyboard('j')
+      expect(screen.getByRole('heading', { name: '#1 Changes b' })).toBeInTheDocument()
+      await userEvent.keyboard('j')
+      expect(screen.getByRole('heading', { name: '#2 Exports both' })).toBeInTheDocument()
+      await userEvent.keyboard('j')
+      expect(screen.getByRole('heading', { name: '#1 Changes b' })).toBeInTheDocument()
+      await userEvent.keyboard('k')
+      expect(screen.getByRole('heading', { name: '#2 Exports both' })).toBeInTheDocument()
+    })
+
+    it('toggles the reviewed check of the focused point with x', async () => {
+      render(<ReviewPage />)
+      await screen.findByText('points 1/2 · tests 0/1')
+      await userEvent.keyboard('jx')
+      expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true } }])
+    })
+
+    it('opens a comment on the focused chunk with c, the cursor in the comment box', async () => {
+      render(<ReviewPage />)
+      await screen.findByText('points 1/2 · tests 0/1')
+      await userEvent.keyboard('j')
+      const card = await chunk()
+      await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
+      await userEvent.keyboard('c')
+      const box = await within(card).findByLabelText('Comment')
+      await waitFor(() => expect(box).toHaveFocus())
+      expect(within(card).getByRole('region', { name: 'Comment on src/a.ts:2-2' })).toBeInTheDocument()
+    })
+
+    it('opens no comment on the next point after c on the previous one', async () => {
+      render(<ReviewPage />)
+      await screen.findByText('points 1/2 · tests 0/1')
+      await userEvent.keyboard('j')
+      const card = await chunk()
+      await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
+      await userEvent.keyboard('c')
+      await within(card).findByLabelText('Comment')
+      await userEvent.click(screen.getByRole('button', { name: /#2 Exports both/ }))
+      await waitFor(() => expect(codeLines(screen.getByRole('region', { name: /^Chunk 1 of 1/ }))).toEqual(['export { a, b }']))
+      expect(screen.queryByLabelText('Comment')).not.toBeInTheDocument()
+    })
+
+    it('marks the focused test OK with o and opens its challenge with h', async () => {
+      render(<ReviewPage />)
+      await userEvent.click(await screen.findByRole('button', { name: /1 tests/ }))
+      await userEvent.keyboard('o')
+      expect(posts()).toEqual([{ method: 'POST', path: '/api/tests/t1/verdict', body: { verdict: 'ok' } }])
+      await userEvent.keyboard('h')
+      const box = await screen.findByLabelText('Comment')
+      await waitFor(() => expect(box).toHaveFocus())
+    })
+
+    it('ignores the keys while typing', async () => {
+      render(<ReviewPage />)
+      await userEvent.click(await screen.findByRole('button', { name: /1 tests/ }))
+      await userEvent.keyboard('h')
+      await userEvent.type(await screen.findByLabelText('Comment'), 'jxo')
+      expect(posts()).toEqual([])
+      expect(screen.getByLabelText('Comment')).toHaveValue('jxo')
+    })
   })
 
   it('tells that live comments need the Claude Code mod', async () => {
