@@ -22,7 +22,7 @@ export const wakeUp = (review: Review, dispatched: readonly string[]) => {
     ...readyToFix.map(fixKey),
     ...batches.map(batch => `batch:${batch.id}`),
   ]
-  const prompt = [...(awaiting.length || readyToFix.length ? [wakeUpPrompt({ awaiting, readyToFix })] : []), ...batches.map(batchFixPrompt)].join('\n\n')
+  const prompt = [...(awaiting.length || readyToFix.length ? [wakeUpPrompt({ awaiting, readyToFix })] : []), ...batches.map(batchFixPrompt)].join('\n')
   return { prompt, keys }
 }
 

@@ -30,7 +30,7 @@ describe('/code-review-start', () => {
     await clock.settle()
 
     expect(prompts).toHaveLength(1)
-    expect(prompts[0]).toContain('Call start_review.')
+    expect(prompts[0]).toBe('Build the review of this branch: call start_review and follow the instructions it returns.')
     expect(result.text).toBe('Building the review of this branch.')
   })
 

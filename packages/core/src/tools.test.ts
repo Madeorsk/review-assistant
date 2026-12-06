@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { queueInstructions, reviewInstructions } from './prompts.ts'
 import { setupService } from './testing/service-setup.ts'
+
+/** The JSON data a tool returns after its instructions. */
+const dataOf = (text: string) => JSON.parse(text.slice(text.indexOf('\n{') + 1))
 
 const anchor = { file: 'a.ts', range: { start: 2, end: 2 }, snippet: 'TWO' }
 const point = { rank: 1, title: 'Uppercase', explanation: 'The value is uppercased.', chunks: [{ file: 'a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' }] }
@@ -16,7 +20,8 @@ describe('agent tools', () => {
   it('start a review from the branch diff and list the changed files', async () => {
     const { call, repo } = setupService()
     const result = await call('start_review')
-    const { review, files } = JSON.parse(result.text)
+    expect(result.text.startsWith(reviewInstructions)).toBe(true)
+    const { review, files } = dataOf(result.text)
     expect(review).toMatchObject({ branch: 'feat/x', head: repo.git('rev-parse', 'HEAD').trim(), revision: 1 })
     expect(files.map((f: { path: string }) => f.path)).toEqual(['a.ts', 'b.test.ts'])
   })
@@ -26,7 +31,7 @@ describe('agent tools', () => {
     await call('start_review')
     await service.user.comment({ anchor, kind: 'live', text: 'why?' })
     const head = repo.commit({ 'a.ts': 'one\nTwo\nthree\n' })
-    const { review } = JSON.parse((await call('start_review')).text)
+    const { review } = dataOf((await call('start_review')).text)
     expect(review.head).toBe(head)
     expect(review.threads).toHaveLength(1)
   })
@@ -78,7 +83,9 @@ describe('agent tools', () => {
     await service.user.validate(later)
     await service.user.submitBatch()
 
-    const queue = JSON.parse((await call('list_agent_queue')).text)
+    const { text } = await call('list_agent_queue')
+    expect(text.startsWith(queueInstructions)).toBe(true)
+    const queue = dataOf(text)
 
     expect(queue.awaiting.map((t: { id: string }) => t.id)).toEqual([question, urgent])
     expect(queue.readyToFix.map((t: { id: string }) => t.id)).toEqual([urgent])

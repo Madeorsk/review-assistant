@@ -1,79 +1,83 @@
 import { describe, expect, it } from 'vitest'
-import { batchFixPrompt, reviewStartPrompt, wakeUpPrompt } from './prompts.ts'
+import { batchFixPrompt, queueInstructions, reviewInstructions, reviewStartPrompt, wakeUpPrompt } from './prompts.ts'
 import { aThread } from './testing/fixtures.ts'
 import { setupService } from './testing/service-setup.ts'
 
 const toolNames = new Set(setupService().tools.map(tool => tool.name))
 const mentionedTools = (prompt: string) => prompt.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? []
+const batch = { id: 'b1', threadIds: ['t1', 't2'], submittedAt: '2026-11-28T10:00:00.000Z', threads: [aThread({ id: 't1' }), aThread({ id: 't2' })] }
 
 describe('agent prompts', () => {
   it('only mention tools that exist', () => {
     const thread = aThread()
     for (const prompt of [
       reviewStartPrompt(),
+      reviewInstructions,
+      queueInstructions,
       wakeUpPrompt({ awaiting: [thread], readyToFix: [thread] }),
-      batchFixPrompt({ id: 'b', threadIds: [thread.id], submittedAt: '2026-11-28T10:00:00.000Z', threads: [thread] }),
+      batchFixPrompt(batch),
     ]) {
       for (const name of mentionedTools(prompt)) expect(toolNames).toContain(name)
     }
   })
 
-  it('pass the overriding base to start_review', () => {
-    expect(reviewStartPrompt('develop')).toContain('start_review with base "develop"')
-    expect(reviewStartPrompt()).not.toContain('with base')
+  it('show one readable line, leaving the instructions to the tools', () => {
+    for (const prompt of [reviewStartPrompt('develop'), wakeUpPrompt({ awaiting: [aThread()], readyToFix: [] }), batchFixPrompt(batch)]) {
+      expect(prompt).not.toContain('\n')
+      expect(prompt.length).toBeLessThan(140)
+    }
   })
 
-  it('ask for test summaries of 10 words max and no code change during review start', () => {
-    const prompt = reviewStartPrompt()
-    expect(prompt).toContain('10 words max')
-    expect(prompt).toContain('Do not change any code')
+  it('start a review through start_review, passing the overriding base', () => {
+    expect(reviewStartPrompt()).toBe('Build the review of this branch: call start_review and follow the instructions it returns.')
+    expect(reviewStartPrompt('develop')).toBe('Build the review of this branch against develop: call start_review with base "develop" and follow the instructions it returns.')
+  })
+
+  it('sum up what waits for the agent and send it to list_agent_queue', () => {
+    expect(wakeUpPrompt({ awaiting: [aThread(), aThread({ id: 'q2' })], readyToFix: [aThread({ id: 'f1' })] })).toBe(
+      'Review: 2 threads to answer, 1 fix to apply. Call list_agent_queue and follow its instructions.',
+    )
+    expect(batchFixPrompt(batch)).toBe('Review batch b1 submitted, 2 threads to fix in one commit. Call list_agent_queue and follow its instructions.')
+  })
+})
+
+describe('review instructions', () => {
+  it('ask for test summaries of 10 words max and no code change', () => {
+    expect(reviewInstructions).toContain('10 words max')
+    expect(reviewInstructions).toContain('Do not change any code')
   })
 
   it('ask for small ordered chunks with notes, points in reading order, and every hunk covered', () => {
-    const prompt = reviewStartPrompt()
-    expect(prompt).toContain('one concern each')
-    expect(prompt).toContain('reading order')
-    expect(prompt).toContain('as small as possible, never a whole file')
-    expect(prompt).toContain('ordered by the flow of the code')
-    expect(prompt).toContain('a note explaining its role')
-    expect(prompt).toContain('Every changed hunk must land in a review point or a non-critical file')
-    expect(prompt).toContain('only when it adds to the title')
+    expect(reviewInstructions).toContain('one concern each')
+    expect(reviewInstructions).toContain('reading order')
+    expect(reviewInstructions).toContain('as small as possible, never a whole file')
+    expect(reviewInstructions).toContain('ordered by the flow of the code')
+    expect(reviewInstructions).toContain('a note explaining its role')
+    expect(reviewInstructions).toContain('Every changed hunk must land in a review point or a non-critical file')
+    expect(reviewInstructions).toContain('only when it adds to the title')
   })
 
   it('ask to teach the change, not summarize it', () => {
-    const prompt = reviewStartPrompt()
-    expect(prompt).toContain('understanding everything about this code')
-    expect(prompt).toContain('teaches what changes, why, and how it works')
+    expect(reviewInstructions).toContain('understanding everything about this code')
+    expect(reviewInstructions).toContain('teaches what changes, why, and how it works')
   })
 
   it('ask for a safe SVG diagram and walkthrough steps only when a flow is worth seeing', () => {
-    const prompt = reviewStartPrompt()
-    expect(prompt).toContain('flow worth seeing')
-    expect(prompt).toContain('no script or event attributes')
-    expect(prompt).toContain('an id on each node and edge')
-    expect(prompt).toContain('Leave both out for a simple point')
+    expect(reviewInstructions).toContain('flow worth seeing')
+    expect(reviewInstructions).toContain('no script or event attributes')
+    expect(reviewInstructions).toContain('an id on each node and edge')
+    expect(reviewInstructions).toContain('Leave both out for a simple point')
+  })
+})
+
+describe('queue instructions', () => {
+  it('require a commit per live fix and one per batch, and never touching batched code early', () => {
+    expect(queueInstructions).toContain('commit it alone')
+    expect(queueInstructions).toContain('together in one commit')
+    expect(queueInstructions).toContain('Never change code for a batched thread')
   })
 
-  it('name the threads awaiting the agent and the ones ready to fix', () => {
-    const prompt = wakeUpPrompt({
-      awaiting: [aThread({ id: 'q1' })],
-      readyToFix: [aThread({ id: 'f1', applyNow: true })],
-    })
-    expect(prompt).toMatch(/Awaiting an answer:\n- q1 \(live, open\) on src\/auth\.ts:12-14, last user: "Why not use a clock\?"/)
-    expect(prompt).toMatch(/Ready to fix:\n- f1 \(live, open, apply now\)/)
-  })
-
-  it('name the test a challenge thread is on', () => {
-    const prompt = wakeUpPrompt({ awaiting: [aThread({ id: 'c1', anchor: { testId: 'test-1' } })], readyToFix: [] })
-    expect(prompt).toContain('- c1 (live, open) on challenged test test-1')
-    expect(prompt).toContain('challenged test questions the test itself')
-  })
-
-  it('require a commit per live fix and one per batch', () => {
-    expect(wakeUpPrompt({ awaiting: [], readyToFix: [] })).toContain('commit it alone')
-    const batch = batchFixPrompt({ id: 'b1', threadIds: ['t1', 't2'], submittedAt: '2026-11-28T10:00:00.000Z', threads: [aThread({ id: 't1' }), aThread({ id: 't2' })] })
-    expect(batch).toContain('in one commit')
-    expect(batch).toContain('- t1')
-    expect(batch).toContain('- t2')
+  it('explain that a challenged test questions the test itself', () => {
+    expect(queueInstructions).toContain('challenged test questions the test itself')
   })
 })

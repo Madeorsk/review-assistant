@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { checkSteps, ChunkSchema, LineRangeSchema, ReviewPointFieldsSchema, StepSchema, TestEntrySchema } from './review.ts'
+import { queueInstructions, reviewInstructions } from './prompts.ts'
 import type { ReviewService } from './service.ts'
 
 export type ToolResult = { text: string; isError?: boolean }
@@ -46,9 +47,9 @@ const text = z.string().min(1)
 export const createAgentTools = (service: ReviewService) => [
   tool(
     'start_review',
-    'Create the review of the checked-out branch, or move an existing one to the current base and head. Returns the review and the changed files.',
+    'Create the review of the checked-out branch, or move an existing one to the current base and head. Returns how to build the review, then the review and the changed files.',
     { base: z.string().optional().describe('Ref to diff against instead of the default base') },
-    ({ base }) => service.start(base),
+    async ({ base }) => `${reviewInstructions}\n\n${JSON.stringify(await service.start(base), null, 2)}`,
   ),
   tool('read_review', 'Read the review of the checked-out branch: review points, tests, non-critical files, threads, batches.', {}, async () => {
     return (await service.read()) ?? 'No review for this branch. Run start_review first.'
@@ -74,9 +75,9 @@ export const createAgentTools = (service: ReviewService) => [
   ),
   tool(
     'list_agent_queue',
-    'List what needs the agent: threads awaiting an answer, live threads ready to fix, pending batches with their unsolved threads.',
+    'List what needs the agent: how to handle it, then threads awaiting an answer, live threads ready to fix, pending batches with their unsolved threads.',
     {},
-    () => service.agentQueue(),
+    async () => `${queueInstructions}\n\n${JSON.stringify(await service.agentQueue(), null, 2)}`,
   ),
   tool('reply_thread', 'Answer or ask a question in a thread, without proposing a fix.', { threadId, text }, ({ threadId, text }) =>
     service.agent.reply(threadId, text),

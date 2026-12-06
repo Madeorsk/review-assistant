@@ -29,7 +29,7 @@ describe('wake-up', () => {
   it('wakes for a thread awaiting an answer, keyed by its last user message', () => {
     const found = wakeUp(review([thread({ id: 'q' })]), [])
     expect(found?.keys).toEqual(['message:m1'])
-    expect(found?.prompt).toContain('- q (live, open)')
+    expect(found?.prompt).toBe('Review: 1 thread to answer. Call list_agent_queue and follow its instructions.')
   })
 
   it('does not wake twice for the same message', () => {
@@ -49,14 +49,14 @@ describe('wake-up', () => {
     const validated = thread({ id: 'f', status: 'validated', messages: [{ id: 'p', author: 'agent', text: 'fix', at }] })
     const found = wakeUp(review([validated]), [])
     expect(found?.keys).toEqual(['fix:f:p'])
-    expect(found?.prompt).toContain('Ready to fix:')
+    expect(found?.prompt).toContain('1 fix to apply')
   })
 
   it('wakes for a submitted batch with its unsolved threads', () => {
     const queued = thread({ id: 'b1', kind: 'batched', status: 'validated', messages: [{ id: 'p', author: 'agent', text: 'fix', at }] })
     const found = wakeUp(review([queued], [{ id: 'batch-1', threadIds: ['b1'], submittedAt: at }]), [])
     expect(found?.keys).toEqual(['batch:batch-1'])
-    expect(found?.prompt).toContain('review batch batch-1')
+    expect(found?.prompt).toContain('Review batch batch-1 submitted')
   })
 
   it('stays quiet when nothing needs the agent', () => {

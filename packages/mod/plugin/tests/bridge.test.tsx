@@ -41,7 +41,7 @@ describe('wake bridge', () => {
     await clock.advance(3000)
 
     expect(prompts).toHaveLength(1)
-    expect(prompts[0]).toContain('- q1 (live, open)')
+    expect(prompts[0]).toBe('Review: 1 thread to answer. Call list_agent_queue and follow its instructions.')
   })
 
   test('waits for the running turn to end, then wakes', async ($, on) => {
@@ -87,7 +87,7 @@ describe('wake bridge', () => {
     files.set(REVIEW_PATH, review([queued], [{ id: 'batch-1', threadIds: ['b1'], submittedAt: at }]))
     await clock.advance(3000)
 
-    expect(prompts[0]).toContain('review batch batch-1')
+    expect(prompts[0]).toContain('Review batch batch-1 submitted')
   })
 
   test('wakes the agent right away on a comment from the pane', async ($, on) => {
@@ -108,7 +108,7 @@ describe('wake bridge', () => {
     await ui.input({ key: 'composer:text', text: 'Rename it' })
 
     expect(prompts).toHaveLength(1)
-    expect(prompts[0]).toContain('last user: "Rename it"')
+    expect(prompts[0]).toBe('Review: 1 thread to answer. Call list_agent_queue and follow its instructions.')
     await ui.unmount()
   })
 })
