@@ -29,6 +29,17 @@ describe('agent prompts', () => {
     expect(prompt).toContain('Do not change any code')
   })
 
+  it('ask for small ordered chunks with notes, points in reading order, and every hunk covered', () => {
+    const prompt = reviewStartPrompt()
+    expect(prompt).toContain('one concern each')
+    expect(prompt).toContain('reading order')
+    expect(prompt).toContain('as small as possible, never a whole file')
+    expect(prompt).toContain('ordered by the flow of the code')
+    expect(prompt).toContain('a note on its role')
+    expect(prompt).toContain('Every changed hunk must land in a review point or a non-critical file')
+    expect(prompt).toContain('only when it adds to the title')
+  })
+
   it('name the threads awaiting the agent and the ones ready to fix', () => {
     const prompt = wakeUpPrompt({
       awaiting: [aThread({ id: 'q1' })],
