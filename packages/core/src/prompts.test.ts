@@ -35,7 +35,7 @@ describe('agent prompts', () => {
     expect(prompt).toContain('reading order')
     expect(prompt).toContain('as small as possible, never a whole file')
     expect(prompt).toContain('ordered by the flow of the code')
-    expect(prompt).toContain('a note on its role')
+    expect(prompt).toContain('a note explaining its role')
     expect(prompt).toContain('Every changed hunk must land in a review point or a non-critical file')
     expect(prompt).toContain('only when it adds to the title')
   })
