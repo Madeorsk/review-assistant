@@ -307,6 +307,30 @@ describe('ReviewPage', () => {
       await waitFor(() => expect(box).toHaveFocus())
     })
 
+    it('switches to the tests with t, moves with the arrows, and marks OK with Enter or Space, focusing the next unjudged test', async () => {
+      const tests = [
+        { id: 't1', file: 'src/a.test.ts', range: { start: 1, end: 1 }, title: 'b is 3', verdict: 'none' as const },
+        { id: 't2', file: 'src/a.test.ts', range: { start: 2, end: 2 }, title: 'a is 1', verdict: 'ok' as const },
+        { id: 't3', file: 'src/a.test.ts', range: { start: 3, end: 3 }, title: 'exports both', verdict: 'none' as const },
+      ]
+      review = aReview({ tests })
+      render(<ReviewPage />)
+      await screen.findByText('points 1/2 · tests 1/3')
+      const focusedTest = () => screen.getAllByRole('listitem').find(item => item.getAttribute('aria-current') === 'true')?.getAttribute('aria-label')
+
+      await userEvent.keyboard('t')
+      expect(focusedTest()).toBe('b is 3')
+      await userEvent.keyboard('{ArrowDown}')
+      expect(focusedTest()).toBe('a is 1')
+      await userEvent.keyboard('{ArrowUp}{Enter}')
+      expect(focusedTest()).toBe('exports both')
+      await userEvent.keyboard(' ')
+      expect(posts().map(post => post.path)).toEqual(['/api/tests/t1/verdict', '/api/tests/t3/verdict'])
+
+      await userEvent.keyboard('t')
+      expect(point('Changes b')).toHaveAttribute('aria-current', 'true')
+    })
+
     it('ignores the keys while typing', async () => {
       render(<ReviewPage />)
       await userEvent.click(await screen.findByRole('button', { name: /1 tests/ }))

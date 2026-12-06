@@ -13,7 +13,8 @@ const SECTION_TITLE = 'mt-5 mb-1.5 px-2 text-xs font-medium tracking-wide text-m
 
 const SHORTCUTS = [
   ['↓ ↑ / j k', 'next, previous'],
-  ['Enter / Space', 'reviewed, collapses'],
+  ['Enter / Space', 'check point, OK test'],
+  ['t', 'points ↔ tests'],
   ['c', 'comment'],
   ['o', 'OK'],
   ['h', 'challenge'],
@@ -34,6 +35,12 @@ export const nextUnreviewed = (review: Review, pointId: string) => {
   const points = rankedPoints(review)
   const index = points.findIndex(point => point.id === pointId)
   return [...points.slice(index + 1), ...points.slice(0, Math.max(index, 0))].find(point => !point.reviewed && point.id !== pointId)
+}
+
+/** The first test without a verdict listed after `testId`, wrapping around; `undefined` when every other test has one. */
+export const nextUnjudged = (review: Review, testId: string) => {
+  const index = review.tests.findIndex(test => test.id === testId)
+  return [...review.tests.slice(index + 1), ...review.tests.slice(0, Math.max(index, 0))].find(test => test.verdict === 'none' && test.id !== testId)
 }
 
 const isTyping = (target: EventTarget | null) =>
@@ -57,8 +64,9 @@ const Progress = ({ label, done, total }: { label: string; done: number; total: 
 /**
  * The review of the branch the server runs in: a sidebar with progress, ranked points, tests and non-critical files,
  * and either every point stacked, the focused one standing out, or the tests, or a file, with peek cards under them.
- * Keys: Down/Up (outside code) or j/k next and previous point or test, Enter or Space checks the focused point and focuses the next unreviewed one, c comments on its focused chunk,
- * o marks the focused test OK and h challenges it.
+ * Keys: Down/Up (outside code) or j/k next and previous point or test, t switches between points and tests,
+ * Enter or Space checks the focused point or marks the focused test OK, then focuses the next one left, c comments on its focused chunk,
+ * o also marks the focused test OK and h challenges it.
  */
 export const ReviewPage = () => {
   const { state, reload } = useReview()
@@ -83,6 +91,25 @@ export const ReviewPage = () => {
     if (next) setFocus({ kind: 'point', id: next.id })
   }
 
+  /** Toggles a test's OK; marking it OK moves the focus to the next test without a verdict. */
+  const judge = (review: Review, test: Review['tests'][number]) => {
+    const isOk = test.verdict !== 'ok'
+    act(() => api.setVerdict(test.id, isOk ? 'ok' : 'none'))
+    const next = isOk ? nextUnjudged(review, test.id) : undefined
+    if (next) setFocus({ kind: 'test', id: next.id })
+  }
+
+  /** Switches between the points and the tests, landing on the first one left to review. */
+  const switchView = (review: Review) => {
+    if (focus?.kind === 'test') {
+      const point = rankedPoints(review).find(candidate => !candidate.reviewed) ?? rankedPoints(review)[0]
+      setFocus(point ? { kind: 'point', id: point.id } : null)
+      return
+    }
+    const test = review.tests.find(candidate => candidate.verdict === 'none') ?? review.tests[0]
+    if (test) setFocus({ kind: 'test', id: test.id })
+  }
+
   const keys = useRef<(event: KeyboardEvent) => void>(undefined)
   keys.current = event => {
     if (state.status !== 'ready' || event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return
@@ -95,10 +122,11 @@ export const ReviewPage = () => {
       k: () => setFocus(stepFocus(review, focus, -1)),
       ArrowDown: inCode ? undefined : () => setFocus(stepFocus(review, focus, 1)),
       ArrowUp: inCode ? undefined : () => setFocus(stepFocus(review, focus, -1)),
-      Enter: point && (() => check(review, point.id, !point.reviewed)),
-      ' ': point && (() => check(review, point.id, !point.reviewed)),
+      Enter: point ? () => check(review, point.id, !point.reviewed) : test && (() => judge(review, test)),
+      ' ': point ? () => check(review, point.id, !point.reviewed) : test && (() => judge(review, test)),
+      t: () => switchView(review),
       c: point && (() => setSignal(last => ({ focus: focus!, count: (last?.count ?? 0) + 1 }))),
-      o: test && (() => act(() => api.setVerdict(test.id, test.verdict === 'ok' ? 'none' : 'ok'))),
+      o: test && (() => judge(review, test)),
       h: test && (() => setSignal(last => ({ focus: focus!, count: (last?.count ?? 0) + 1 }))),
     }
     const handler = handlers[event.key]
@@ -250,7 +278,7 @@ export const ReviewPage = () => {
         <main className="flex-1 overflow-y-auto px-6 py-4">
           <div className="grid gap-4">
             {focus?.kind === 'test' ? (
-              <TestList focusedTest={focus.id} challengeSignal={focusSignal} review={review} files={files} navigation={navigation} act={act} />
+              <TestList focusedTest={focus.id} challengeSignal={focusSignal} onJudge={test => judge(review, test)} review={review} files={files} navigation={navigation} act={act} />
             ) : focus?.kind === 'file' ? (
               <FileCard review={review} file={focus.id} files={files} navigation={navigation} openInEditor={!!workspace?.openInEditor} act={act} />
             ) : (

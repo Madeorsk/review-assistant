@@ -11,6 +11,8 @@ import { Composer, ThreadView } from './ThreadView.tsx'
 
 type Shared = {
   review: Review
+  /** Called by a test's OK button in place of saving its verdict. */
+  onJudge?: (test: TestEntry) => void
   files: readonly DiffFile[]
   navigation: Navigation | undefined
   act: (action: () => Promise<unknown>) => void
@@ -45,7 +47,7 @@ const TestRow = ({ test, focused, challengeSignal, ...shared }: Shared & { test:
   const label = `${test.file}:${test.range.start}-${test.range.end}`
 
   useEffect(() => {
-    if (focused) row.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    if (focused) row.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }, [focused])
 
   useEffect(() => {
@@ -53,7 +55,15 @@ const TestRow = ({ test, focused, challengeSignal, ...shared }: Shared & { test:
   }, [challengeSignal])
 
   return (
-    <li ref={row} aria-label={test.title} className={cn('grid gap-2 rounded-xl border bg-card p-3', focused && 'border-primary/50')}>
+    <li
+      ref={row}
+      aria-label={test.title}
+      aria-current={focused || undefined}
+      className={cn(
+        'grid scroll-mt-6 gap-2 rounded-xl border bg-card p-3 transition-opacity duration-200',
+        focused ? 'border-primary ring-2 ring-primary/40' : 'opacity-50 hover:opacity-90',
+      )}
+    >
       <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
         <div className="grid min-w-0 flex-1 gap-0.5">
           <span className="font-medium">{test.title}</span>
@@ -70,7 +80,7 @@ const TestRow = ({ test, focused, challengeSignal, ...shared }: Shared & { test:
             size="sm"
             variant={test.verdict === 'ok' ? 'default' : 'outline'}
             aria-pressed={test.verdict === 'ok'}
-            onClick={() => act(() => api.setVerdict(test.id, test.verdict === 'ok' ? 'none' : 'ok'))}
+            onClick={() => (shared.onJudge ? shared.onJudge(test) : act(() => api.setVerdict(test.id, test.verdict === 'ok' ? 'none' : 'ok')))}
           >
             <CheckIcon data-icon="inline-start" />
             OK
