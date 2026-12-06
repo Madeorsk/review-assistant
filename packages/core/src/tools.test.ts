@@ -73,23 +73,21 @@ describe('agent tools', () => {
     expect(result.isError).toBe(true)
   })
 
-  it('list threads awaiting the agent, live threads ready to fix, and pending batches', async () => {
+  it('list threads awaiting the agent and threads ready to fix, leaving out drafts until their batch is sent', async () => {
     const { call, service } = setupService()
     await call('start_review')
     const { threadId: question } = await service.user.comment({ anchor, kind: 'live', text: 'why?' })
     const { threadId: urgent } = await service.user.comment({ anchor, kind: 'live', applyNow: true, text: 'rename' })
     const { threadId: later } = await service.user.comment({ anchor, kind: 'batched', text: 'later' })
-    await call('propose_fix', { threadId: later, text: 'do X' })
-    await service.user.validate(later)
+
+    const before = await call('list_agent_queue')
+    expect(before.text.startsWith(queueInstructions)).toBe(true)
+    expect(dataOf(before.text).awaiting.map((t: { id: string }) => t.id)).toEqual([question, urgent])
+
     await service.user.submitBatch()
-
-    const { text } = await call('list_agent_queue')
-    expect(text.startsWith(queueInstructions)).toBe(true)
-    const queue = dataOf(text)
-
-    expect(queue.awaiting.map((t: { id: string }) => t.id)).toEqual([question, urgent])
+    const queue = dataOf((await call('list_agent_queue')).text)
+    expect(queue.awaiting.map((t: { id: string }) => t.id)).toEqual([question, urgent, later])
     expect(queue.readyToFix.map((t: { id: string }) => t.id)).toEqual([urgent])
-    expect(queue.batches[0].threads.map((t: { id: string }) => t.id)).toEqual([later])
   })
 
   it('run a live thread from question to solved', async () => {
@@ -111,7 +109,7 @@ describe('agent tools', () => {
     await call('start_review')
     const { threadId } = await service.user.comment({ anchor, kind: 'batched', text: 'x' })
     const result = await call('auto_apply_thread', { threadId, text: 'done' })
-    expect(result).toMatchObject({ isError: true, text: expect.stringContaining('only live threads') })
+    expect(result).toMatchObject({ isError: true, text: expect.stringContaining('waits for its batch') })
   })
 
   it('reopen a validated thread', async () => {

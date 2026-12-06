@@ -3,7 +3,9 @@ import type { Ui } from './ui.ts'
 
 /** One line of chips for a thread: kind, status and flags. */
 export const threadBadges = (thread: Thread) =>
-  [thread.kind, thread.status, thread.applyNow && 'apply now', thread.autoApplied && 'auto-applied'].filter(Boolean).join(' · ')
+  [thread.kind, thread.status === 'draft' ? 'draft, sent with the batch' : thread.status, thread.applyNow && 'apply now', thread.autoApplied && 'auto-applied']
+    .filter(Boolean)
+    .join(' · ')
 
 /**
  * Draws a thread: badges, the snippet it was opened on, its messages, and while not solved, its actions.
@@ -56,7 +58,7 @@ export const threadView = (
               </Button>
             ) : null}
             <Button key={key('solve')} dimColor onPress={props.onSolve}>
-              Resolve
+              {thread.status === 'draft' ? 'Discard' : 'Resolve'}
             </Button>
           </Box>
         </Box>
@@ -83,7 +85,7 @@ export const composerView = (
       <Text dimColor>{`Comment on ${props.rangeLabel}`}</Text>
       <Box flexDirection="row" gap={2}>
         <Button key="composer:kind" onPress={() => props.onKind(props.kind === 'live' ? 'batched' : 'live')}>
-          {props.kind === 'live' ? 'Live: fixed right away' : 'Batched: fixed with the batch'}
+          {props.kind === 'live' ? 'Live: fixed right away' : 'Batched: sent with the batch'}
         </Button>
         {props.kind === 'live' ? (
           <Button key="composer:apply-now" onPress={() => props.onApplyNow(!props.applyNow)}>

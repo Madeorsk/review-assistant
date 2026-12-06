@@ -67,6 +67,13 @@ describe('ThreadView', () => {
     expect(props.onSolve).toHaveBeenCalled()
   })
 
+  it('marks a draft as sent with the batch, offering to discard it', () => {
+    render(<ThreadView thread={aThread({ kind: 'batched', status: 'draft' })} {...baseProps()} />)
+    expect(screen.getByText('draft, sent with the batch')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Validate proposal' })).not.toBeInTheDocument()
+  })
+
   it('shows a solved thread read-only, with its original snippet', () => {
     render(<ThreadView thread={aThread({ status: 'solved', autoApplied: true })} {...baseProps()} />)
     expect(screen.getByText('const b = 3')).toBeInTheDocument()
@@ -118,7 +125,7 @@ describe('Composer', () => {
     const onSubmit = vi.fn()
     render(<Composer rangeLabel="src/a.ts:2-3" onSubmit={onSubmit} />)
     await userEvent.click(screen.getByRole('checkbox', { name: 'Apply now' }))
-    await userEvent.click(screen.getByLabelText('Batched: fixed with the batch'))
+    await userEvent.click(screen.getByLabelText('Batched: sent with the batch'))
     expect(screen.queryByLabelText('Apply now')).not.toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Comment'), 'Later')
     await userEvent.click(screen.getByRole('button', { name: 'Comment' }))

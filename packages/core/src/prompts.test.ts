@@ -1,28 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { batchFixPrompt, queueInstructions, reviewInstructions, reviewStartPrompt, wakeUpPrompt } from './prompts.ts'
+import { queueInstructions, reviewInstructions, reviewStartPrompt, wakeUpPrompt } from './prompts.ts'
 import { aThread } from './testing/fixtures.ts'
 import { setupService } from './testing/service-setup.ts'
 
 const toolNames = new Set(setupService().tools.map(tool => tool.name))
 const mentionedTools = (prompt: string) => prompt.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? []
-const batch = { id: 'b1', threadIds: ['t1', 't2'], submittedAt: '2026-11-28T10:00:00.000Z', threads: [aThread({ id: 't1' }), aThread({ id: 't2' })] }
 
 describe('agent prompts', () => {
   it('only mention tools that exist', () => {
     const thread = aThread()
-    for (const prompt of [
-      reviewStartPrompt(),
-      reviewInstructions,
-      queueInstructions,
-      wakeUpPrompt({ awaiting: [thread], readyToFix: [thread] }),
-      batchFixPrompt(batch),
-    ]) {
+    for (const prompt of [reviewStartPrompt(), reviewInstructions, queueInstructions, wakeUpPrompt({ awaiting: [thread], readyToFix: [thread] })]) {
       for (const name of mentionedTools(prompt)) expect(toolNames).toContain(name)
     }
   })
 
   it('show one readable line, leaving the instructions to the tools', () => {
-    for (const prompt of [reviewStartPrompt('develop'), wakeUpPrompt({ awaiting: [aThread()], readyToFix: [] }), batchFixPrompt(batch)]) {
+    for (const prompt of [reviewStartPrompt('develop'), wakeUpPrompt({ awaiting: [aThread()], readyToFix: [] })]) {
       expect(prompt).not.toContain('\n')
       expect(prompt.length).toBeLessThan(140)
     }
@@ -37,7 +30,6 @@ describe('agent prompts', () => {
     expect(wakeUpPrompt({ awaiting: [aThread(), aThread({ id: 'q2' })], readyToFix: [aThread({ id: 'f1' })] })).toBe(
       'Review: 2 threads to answer, 1 fix to apply. Call list_agent_queue and follow its instructions.',
     )
-    expect(batchFixPrompt(batch)).toBe('Review batch b1 submitted, 2 threads to fix in one commit. Call list_agent_queue and follow its instructions.')
   })
 })
 
@@ -72,10 +64,9 @@ describe('review instructions', () => {
 })
 
 describe('queue instructions', () => {
-  it('require a commit per live fix and one per batch, and never touching batched code early', () => {
+  it('require a commit per fix, and say batched comments arrive together', () => {
     expect(queueInstructions).toContain('commit it alone')
-    expect(queueInstructions).toContain('together in one commit')
-    expect(queueInstructions).toContain('Never change code for a batched thread')
+    expect(queueInstructions).toContain('Batched comments reach you all at once')
   })
 
   it('explain that a challenged test questions the test itself', () => {

@@ -94,7 +94,8 @@ export const ThreadSchema = z.object({
   id: z.string().min(1),
   anchor: AnchorSchema,
   kind: z.enum(['live', 'batched']),
-  status: z.enum(['open', 'proposed', 'validated', 'solved']),
+  /** `draft`: a batched comment the agent does not see until its batch is submitted. */
+  status: z.enum(['draft', 'open', 'proposed', 'validated', 'solved']),
   applyNow: z.boolean(),
   autoApplied: z.boolean(),
   messages: z.array(MessageSchema),

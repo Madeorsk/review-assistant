@@ -8,13 +8,22 @@ import { ThreadTransitionError } from './thread.ts'
 const anchor = { file: 'a.ts', range: { start: 2, end: 2 }, snippet: 'TWO' }
 
 describe('review service user actions', () => {
-  it('opens a thread on a line range', async () => {
+  it('opens a live thread on a line range', async () => {
+    const { service } = setupService()
+    await service.start()
+    const { threadId, review } = await service.user.comment({ anchor, kind: 'live', text: 'rename' })
+    expect(review.threads).toEqual([
+      expect.objectContaining({ id: threadId, anchor, kind: 'live', status: 'open', messages: [expect.objectContaining({ author: 'user', text: 'rename' })] }),
+    ])
+  })
+
+  it('keeps a batched comment as a draft, hidden from the agent until the batch is submitted', async () => {
     const { service } = setupService()
     await service.start()
     const { threadId, review } = await service.user.comment({ anchor, kind: 'batched', text: 'rename' })
-    expect(review.threads).toEqual([
-      expect.objectContaining({ id: threadId, anchor, kind: 'batched', status: 'open', messages: [expect.objectContaining({ author: 'user', text: 'rename' })] }),
-    ])
+    expect(review.threads[0]).toMatchObject({ id: threadId, kind: 'batched', status: 'draft' })
+    expect((await service.agentQueue()).awaiting).toEqual([])
+    await expect(service.agent.reply(threadId, 'sure')).rejects.toBeInstanceOf(ThreadTransitionError)
   })
 
   it('refuses apply now on a batched comment', async () => {
@@ -48,10 +57,10 @@ describe('review service user actions', () => {
     ])
   })
 
-  it('challenges a test in a batched thread', async () => {
+  it('challenges a test in a batched thread, a draft until the batch is submitted', async () => {
     const { service, testId } = await withTest()
     const { review } = await service.user.challenge(testId, { kind: 'batched', text: 'later' })
-    expect(review.threads[0]).toMatchObject({ anchor: { testId }, kind: 'batched' })
+    expect(review.threads[0]).toMatchObject({ anchor: { testId }, kind: 'batched', status: 'draft' })
   })
 
   it('refuses to challenge, judge or comment an unknown test, leaving the review unchanged', async () => {
@@ -81,14 +90,14 @@ describe('review service user actions', () => {
     await expect(service.user.setReviewed('nope', true)).rejects.toBeInstanceOf(UnknownEntryError)
   })
 
-  it('submits a batch of validated batched threads', async () => {
+  it('submits the batched comments together, the agent then sees them all', async () => {
     const { service } = setupService()
     await service.start()
-    const { threadId } = await service.user.comment({ anchor, kind: 'batched', text: 'x' })
-    await service.agent.propose(threadId, 'p')
-    await service.user.validate(threadId)
+    const { threadId: first } = await service.user.comment({ anchor, kind: 'batched', text: 'x' })
+    const { threadId: second } = await service.user.comment({ anchor, kind: 'batched', text: 'y' })
     const { batch } = await service.user.submitBatch()
-    expect(batch.threadIds).toEqual([threadId])
+    expect(batch.threadIds).toEqual([first, second])
+    expect((await service.agentQueue()).awaiting.map(thread => thread.id)).toEqual([first, second])
   })
 
   it('refuses an empty batch', async () => {

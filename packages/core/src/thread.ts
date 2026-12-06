@@ -24,34 +24,44 @@ const assertOpen = (thread: Thread) => {
   if (thread.status === 'solved') throw new ThreadTransitionError(thread.id, 'solved threads are read-only')
 }
 
+/** Refuses a solved thread, and a draft the agent cannot see yet. */
+const assertSent = (thread: Thread) => {
+  assertOpen(thread)
+  if (thread.status === 'draft') throw new ThreadTransitionError(thread.id, 'a draft waits for its batch to be submitted')
+}
+
 const append = (thread: Thread, author: Message['author'], message: NewMessage) => ({
   ...thread,
   messages: [...thread.messages, { ...message, author }],
 })
 
-/** Starts a thread from the user's first message. `applyNow` is refused on batched threads. */
+/**
+ * Starts a thread from the user's first message: open for a live comment, a draft for a batched one, sent with its batch.
+ * `applyNow` is refused on batched threads.
+ */
 export const openThread = (input: { id: string; anchor: Anchor; kind: Thread['kind']; applyNow?: boolean; message: NewMessage }) => {
   const applyNow = input.applyNow ?? false
   if (applyNow && input.kind === 'batched') throw new ThreadTransitionError(input.id, 'apply now is for live threads only')
-  const thread: Thread = { id: input.id, anchor: input.anchor, kind: input.kind, status: 'open', applyNow, autoApplied: false, messages: [] }
+  const status = input.kind === 'batched' ? 'draft' : 'open'
+  const thread: Thread = { id: input.id, anchor: input.anchor, kind: input.kind, status, applyNow, autoApplied: false, messages: [] }
   return append(thread, 'user', input.message)
 }
 
-/** Appends a user message. The status is kept: a validated proposal stays validated. */
+/** Appends a user message. The status is kept: a draft stays a draft, a validated proposal stays validated. */
 export const addUserMessage = (thread: Thread, message: NewMessage) => {
   assertOpen(thread)
   return append(thread, 'user', message)
 }
 
-/** Appends an agent answer or question, without changing the status. */
+/** Appends an agent answer or question, without changing the status. Refused on a draft. */
 export const addAgentMessage = (thread: Thread, message: NewMessage) => {
-  assertOpen(thread)
+  assertSent(thread)
   return append(thread, 'agent', message)
 }
 
-/** Appends the agent's proposed fix. Replaces any earlier proposal, validated or not. */
+/** Appends the agent's proposed fix. Replaces any earlier proposal, validated or not. Refused on a draft. */
 export const propose = (thread: Thread, message: NewMessage) => {
-  assertOpen(thread)
+  assertSent(thread)
   return { ...append(thread, 'agent', message), status: 'proposed' as const }
 }
 
@@ -62,43 +72,47 @@ export const validate = (thread: Thread) => {
   return { ...thread, status: 'validated' as const }
 }
 
-/** The agent withdraws a proposal, validated or not, to discuss further. */
+/** The agent withdraws a proposal, validated or not, to discuss further. Refused on a draft. */
 export const reopen = (thread: Thread, message?: NewMessage) => {
-  assertOpen(thread)
+  assertSent(thread)
   const next = message ? append(thread, 'agent', message) : thread
   return { ...next, status: 'open' as const }
 }
 
-/** Sets whether a live thread is fixed without waiting for validation. Refused on batched threads. */
+/** Sets whether the thread is fixed without waiting for validation. Refused on a draft. */
 export const setApplyNow = (thread: Thread, applyNow: boolean) => {
   assertOpen(thread)
-  if (applyNow && thread.kind === 'batched') throw new ThreadTransitionError(thread.id, 'apply now is for live threads only')
+  if (applyNow && thread.status === 'draft') throw new ThreadTransitionError(thread.id, 'a draft waits for its batch to be submitted')
   return { ...thread, applyNow }
 }
 
-/** Closes the thread, after a fix or as an answered question. Either side may solve. */
+/** Closes the thread, after a fix or as an answered question; the user may also drop a draft this way. Use `agentSolve` for the agent. */
 export const solve = (thread: Thread, message?: NewMessage & { author: Message['author'] }) => {
   assertOpen(thread)
   const next = message ? append(thread, message.author, message) : thread
   return { ...next, status: 'solved' as const }
 }
 
-/** The agent applied a trivial fix to a live thread without validation. Solves it, flagged auto-applied. */
+/** The agent solves the thread, after a fix or as an answered question. Refused on a draft. */
+export const agentSolve = (thread: Thread, message?: NewMessage) => {
+  assertSent(thread)
+  return solve(thread, message && { ...message, author: 'agent' })
+}
+
+/** The agent applied a trivial fix without validation. Solves it, flagged auto-applied. Refused on a draft. */
 export const autoApply = (thread: Thread, message: NewMessage) => {
-  assertOpen(thread)
-  if (thread.kind !== 'live') throw new ThreadTransitionError(thread.id, 'only live threads can be auto-applied')
+  assertSent(thread)
   return { ...append(thread, 'agent', message), status: 'solved' as const, autoApplied: true }
 }
 
-/** The user spoke last on a thread that is not solved. */
-export const isAwaitingAgent = (thread: Thread) => thread.status !== 'solved' && thread.messages.at(-1)?.author === 'user'
+/** The user spoke last on a thread the agent can see and that is not solved. */
+export const isAwaitingAgent = (thread: Thread) => thread.status !== 'solved' && thread.status !== 'draft' && thread.messages.at(-1)?.author === 'user'
 
-/** A live thread the agent may fix now: validated, or flagged apply now. */
-export const isReadyToFix = (thread: Thread) =>
-  thread.kind === 'live' && (thread.status === 'validated' || (thread.applyNow && thread.status !== 'solved'))
+/** A thread the agent may fix now: validated, or flagged apply now. */
+export const isReadyToFix = (thread: Thread) => thread.status === 'validated' || (thread.applyNow && thread.status !== 'solved' && thread.status !== 'draft')
 
-/** A validated batched thread, fixed at the next batch submission. */
-export const isWaitingForBatch = (thread: Thread) => thread.kind === 'batched' && thread.status === 'validated'
+/** A batched comment not sent yet: the next batch submission sends it. */
+export const isDraft = (thread: Thread) => thread.status === 'draft'
 
 /** Replaces one thread of the review with `change(thread)`. Throws `ThreadNotFoundError`. */
 export const changeThread = (review: Review, threadId: string, change: (thread: Thread) => Thread) => {

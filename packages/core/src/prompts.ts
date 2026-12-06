@@ -1,4 +1,4 @@
-import type { Batch, Thread } from './review.ts'
+import type { Thread } from './review.ts'
 
 const count = (items: number, one: string, many: string) => `${items} ${items === 1 ? one : many}`
 
@@ -33,20 +33,16 @@ export const reviewInstructions = [
   '6. End with one line: counts of review points, tests and non-critical files.',
 ].join('\n')
 
-/** How to answer and fix review threads and submitted batches, returned by list_agent_queue. */
+/** How to answer and fix review threads, returned by list_agent_queue. */
 export const queueInstructions = [
-  'Handle each thread of the queue:',
+  'Handle each thread of the queue. Batched comments reach you all at once when the user submits their batch.',
   '- Read the thread and the code it anchors. Answer or ask with reply_thread, or propose a fix with propose_fix.',
   '- A thread on a challenged test questions the test itself: read it with read_review, then answer or propose a better test.',
-  '- Never change code for a batched thread: it is fixed when the user submits its batch.',
-  '- A live thread that is validated, or flagged apply now: apply the fix, commit it alone, then update_review_points and update_tests for what moved, then solve_thread naming the commit.',
-  '- A trivial live fix (typo, rename, one obvious line): you may apply and commit it without validation, then auto_apply_thread.',
+  '- A thread that is validated, or flagged apply now: apply the fix, commit it alone, then update_review_points and update_tests for what moved, then solve_thread naming the commit.',
+  '- A trivial fix (typo, rename, one obvious line): you may apply and commit it without validation, then auto_apply_thread.',
   '- A validated thread with a new user message: if the message changes the fix, reopen_thread or propose_fix again. Otherwise go on with the validated fix.',
   '- A question answered with nothing left to do: solve_thread.',
   '- Never touch solved threads.',
-  '',
-  'For each pending batch: apply the validated proposal of each of its threads, commit all its fixes together in one commit,',
-  'call update_review_points and update_tests for what moved, then solve_thread on each thread, naming the commit.',
 ].join('\n')
 
 /** The one line waking the agent for threads: what waits, and to call list_agent_queue, which returns `queueInstructions`. */
@@ -57,7 +53,3 @@ export const wakeUpPrompt = (queue: { awaiting: Thread[]; readyToFix: Thread[] }
   ].filter(Boolean)
   return `Review: ${waiting.join(', ')}. Call list_agent_queue and follow its instructions.`
 }
-
-/** The one line waking the agent for a submitted batch, to call list_agent_queue, which returns `queueInstructions`. */
-export const batchFixPrompt = (batch: Batch & { threads: Thread[] }) =>
-  `Review batch ${batch.id} submitted, ${count(batch.threads.length, 'thread', 'threads')} to fix in one commit. Call list_agent_queue and follow its instructions.`

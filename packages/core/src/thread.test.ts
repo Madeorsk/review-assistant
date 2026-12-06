@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   addAgentMessage,
   addUserMessage,
+  agentSolve,
   autoApply,
   changeThread,
   isAwaitingAgent,
+  isDraft,
   isReadyToFix,
-  isWaitingForBatch,
   openThread,
   propose,
   reopen,
@@ -57,13 +58,40 @@ describe('thread state machine', () => {
     expect(isReadyToFix(setApplyNow(live(), true))).toBe(true)
   })
 
-  it('keeps a validated batched thread waiting for the batch', () => {
-    const validated = validate(propose(batched(), msg('p')))
-    expect(isWaitingForBatch(validated)).toBe(true)
-    expect(isReadyToFix(validated)).toBe(false)
+  it('opens a batched comment as a draft the agent does not see', () => {
+    const draft = batched()
+    expect(draft.status).toBe('draft')
+    expect(isDraft(draft)).toBe(true)
+    expect(isAwaitingAgent(draft)).toBe(false)
+    expect(isReadyToFix(draft)).toBe(false)
   })
 
-  it('refuses apply now on batched threads', () => {
+  it('lets the user add to a draft, which stays a draft, or drop it', () => {
+    const added = addUserMessage(batched(), msg('also this'))
+    expect(added.status).toBe('draft')
+    expect(added.messages.map(message => message.text)).toEqual(['q', 'also this'])
+    expect(solve(added).status).toBe('solved')
+  })
+
+  it('refuses every agent action on a draft', () => {
+    for (const act of [
+      () => addAgentMessage(batched(), msg('a')),
+      () => propose(batched(), msg('p')),
+      () => reopen(batched()),
+      () => agentSolve(batched()),
+      () => autoApply(batched(), msg('x')),
+    ]) {
+      expect(act).toThrow(ThreadTransitionError)
+    }
+  })
+
+  it('handles a sent batched thread like a live one: a validated proposal is ready to fix', () => {
+    const sent = { ...batched(), status: 'open' as const }
+    expect(isAwaitingAgent(sent)).toBe(true)
+    expect(isReadyToFix(validate(propose(sent, msg('p'))))).toBe(true)
+  })
+
+  it('refuses apply now on a draft', () => {
     expect(() => openThread({ id: 't', anchor, kind: 'batched', applyNow: true, message: msg('q') })).toThrow(ThreadTransitionError)
     expect(() => setApplyNow(batched(), true)).toThrow(ThreadTransitionError)
   })
@@ -76,10 +104,6 @@ describe('thread state machine', () => {
     const thread = autoApply(live(), msg('fixed typo'))
     expect(thread).toMatchObject({ status: 'solved', autoApplied: true })
     expect(thread.messages.at(-1)).toMatchObject({ author: 'agent', text: 'fixed typo' })
-  })
-
-  it('refuses to auto-apply a batched thread', () => {
-    expect(() => autoApply(batched(), msg('x'))).toThrow(ThreadTransitionError)
   })
 
   it('lets either side solve an answered question without a fix', () => {

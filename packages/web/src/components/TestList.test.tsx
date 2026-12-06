@@ -70,7 +70,7 @@ describe('TestList', () => {
   it('challenges a test through the composer, live or batched', async () => {
     show()
     await userEvent.click(within(row('b is 3')).getByRole('button', { name: 'Challenge' }))
-    await userEvent.click(within(row('b is 3')).getByLabelText('Batched: fixed with the batch'))
+    await userEvent.click(within(row('b is 3')).getByLabelText('Batched: sent with the batch'))
     await userEvent.type(within(row('b is 3')).getByLabelText('Comment'), 'This passes with any value.')
     await userEvent.click(within(row('b is 3')).getByRole('button', { name: 'Comment' }))
     expect(posts).toEqual([{ path: '/api/tests/t1/challenge', body: { kind: 'batched', applyNow: false, text: 'This passes with any value.' } }])

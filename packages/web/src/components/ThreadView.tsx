@@ -11,7 +11,9 @@ import { cn } from '@/lib/utils'
 const MAX_FOCUS_FRAMES = 60
 
 const badges = (thread: Thread) =>
-  [thread.kind, thread.status, thread.applyNow && 'apply now', thread.autoApplied && 'auto-applied'].filter(Boolean) as string[]
+  [thread.kind, thread.status === 'draft' ? 'draft, sent with the batch' : thread.status, thread.applyNow && 'apply now', thread.autoApplied && 'auto-applied'].filter(
+    Boolean,
+  ) as string[]
 
 /** A text box with a submit button, also submitted by Ctrl+Enter or Cmd+Enter. Clears after submitting; blank text is not submitted. */
 const MessageForm = ({ label, submitLabel, onSubmit, autoFocus }: { label: string; submitLabel: string; onSubmit: (text: string) => void; autoFocus?: boolean }) => {
@@ -111,7 +113,7 @@ export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, on
               </Button>
             ) : null}
             <Button type="button" size="sm" variant="ghost" onClick={onSolve}>
-              Resolve
+              {thread.status === 'draft' ? 'Discard' : 'Resolve'}
             </Button>
           </div>
         </footer>
@@ -150,7 +152,7 @@ export const Composer = ({ rangeLabel, onSubmit, autoFocus }: ComposerProps) => 
               setApplyNow(false)
             }}
           />{' '}
-          Batched: fixed with the batch
+          Batched: sent with the batch
         </label>
         {kind === 'live' ? (
           <div className="flex items-center gap-1.5">

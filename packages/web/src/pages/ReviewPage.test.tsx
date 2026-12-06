@@ -44,7 +44,7 @@ beforeEach(() => {
     requests.push({ method, path: input, body })
     if (input === '/api/review') return review ? json(200, { review, files }) : json(404, { error: 'No review for this branch. Run /code-review-start in Claude Code.' })
     if (input.startsWith('/api/file')) return json(200, { text: input.includes('a.test.ts') ? 'it("b is 3", () => expect(b).toBe(3))\n' : 'const a = 1\nconst b = 3\nexport { a, b }\n' })
-    if (input === '/api/batches' && !review?.threads.some(t => t.status === 'validated')) return json(409, { error: 'No validated batched thread to submit' })
+    if (input === '/api/batches' && !review?.threads.some(t => t.status === 'draft')) return json(409, { error: 'No batched comment to submit' })
     return json(200, { ok: true })
   })
   vi.stubGlobal(
@@ -145,13 +145,13 @@ describe('ReviewPage', () => {
     await waitFor(() => expect(codeLines(card)).toEqual(['const a = 1', 'const b = 3', 'export { a, b }', '']))
   })
 
-  it('validates a proposal and submits the batch', async () => {
+  it('validates a proposal', async () => {
     review = aReview({
       threads: [
         {
           id: 'th1',
           anchor: { file: 'src/a.ts', range: { start: 2, end: 2 }, snippet: 'const b = 3' },
-          kind: 'batched',
+          kind: 'live',
           status: 'proposed',
           applyNow: false,
           autoApplied: false,
@@ -163,10 +163,21 @@ describe('ReviewPage', () => {
     await userEvent.click(await screen.findByRole('button', { name: /#1 Changes b/ }))
     await userEvent.click(await screen.findByRole('button', { name: 'Validate proposal' }))
     expect(posts().at(-1)).toMatchObject({ path: '/api/threads/th1/validate' })
+  })
 
-    review = { ...review, threads: review.threads.map(t => ({ ...t, status: 'validated' as const })) }
-    await act(async () => eventSource.listeners.change())
-    await userEvent.click(await screen.findByRole('button', { name: 'Submit batch (1)' }))
+  it('counts the batched drafts and submits them', async () => {
+    const draft = {
+      id: 'th1',
+      anchor: { file: 'src/a.ts', range: { start: 2, end: 2 }, snippet: 'const b = 3' },
+      kind: 'batched' as const,
+      status: 'draft' as const,
+      applyNow: false,
+      autoApplied: false,
+      messages: [{ id: 'm1', author: 'user' as const, text: 'Rename it.', at }],
+    }
+    review = aReview({ threads: [draft, { ...draft, id: 'th2' }] })
+    render(<ReviewPage />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Submit batch (2)' }))
     expect(posts().at(-1)).toMatchObject({ path: '/api/batches' })
   })
 
@@ -185,7 +196,7 @@ describe('ReviewPage', () => {
           id: 'th1',
           anchor: { file: 'src/a.ts', range: { start: 2, end: 2 }, snippet: '' },
           kind: 'batched',
-          status: 'validated',
+          status: 'draft',
           applyNow: false,
           autoApplied: false,
           messages: [],
@@ -195,7 +206,7 @@ describe('ReviewPage', () => {
     render(<ReviewPage />)
     review = aReview()
     await userEvent.click(await screen.findByRole('button', { name: 'Submit batch (1)' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('No validated batched thread to submit')
+    expect(await screen.findByRole('alert')).toHaveTextContent('No batched comment to submit')
   })
 
   describe('keyboard', () => {

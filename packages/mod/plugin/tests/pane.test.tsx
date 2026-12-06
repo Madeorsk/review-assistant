@@ -187,7 +187,7 @@ describe('review pane', () => {
       await ui.unmount()
     })
 
-    test(`validates a proposal and submits the batch, on ${surface}`, async ($, on) => {
+    test(`validates a proposal, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review({ threads: [thread()] }))
       const ui = await $.ui.mount({ ...PANE, surface })
@@ -196,10 +196,19 @@ describe('review pane', () => {
       expect((await ui.find({ type: 'Text', text: /Lowercase it\./ }))?.text).toBeDefined()
       await ui.press({ key: 'thread:th1:validate' })
       expect(saved(files).threads[0].status).toBe('validated')
+      await ui.unmount()
+    })
+
+    test(`counts the batched drafts and sends them on submit, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      const draft = thread({ status: 'draft', messages: [{ id: 'm1', author: 'user', text: 'Why uppercase?', at: '2026-11-28T10:00:00.000Z' }] })
+      files.set(REVIEW_PATH, review({ threads: [draft] }))
+      const ui = await $.ui.mount({ ...PANE, surface })
 
       expect((await ui.find({ key: 'submit-batch' }))?.text).toBe('Submit batch (1)')
       await ui.press({ key: 'submit-batch' })
       expect(saved(files).batches[0].threadIds).toEqual(['th1'])
+      expect(saved(files).threads[0].status).toBe('open')
       await ui.unmount()
     })
 

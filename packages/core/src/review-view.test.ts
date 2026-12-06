@@ -28,7 +28,7 @@ const review: Review = {
       id: 'in',
       anchor: { file: 'src/a.ts', range: { start: 2, end: 3 }, snippet: '' },
       kind: 'batched',
-      status: 'validated',
+      status: 'draft',
       applyNow: false,
       autoApplied: false,
       messages: [],
@@ -61,7 +61,7 @@ const files = parseDiff(
 )
 
 describe('review view', () => {
-  it('counts reviewed points and tests, and batchable threads', () => {
+  it('counts reviewed points and tests, and batched comments waiting to be sent', () => {
     expect(progress(review)).toEqual({ points: { done: 1, total: 2 }, tests: { done: 1, total: 1 }, batchable: 1 })
   })
 

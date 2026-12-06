@@ -1,4 +1,4 @@
-import { submitBatch, pendingBatches } from './batch.ts'
+import { submitBatch } from './batch.ts'
 import type { GitReader } from './git.ts'
 import { sameChunks, UnknownEntryError, updateReviewPoints, updateTests, type Anchor, type LineRange, type Review, type ReviewPoint, type TestEntry, type Thread, type Verdict } from './review.ts'
 import { ReviewNotFoundError, type ReviewStore } from './store.ts'
@@ -29,7 +29,6 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
 
   const onThread = (threadId: string, change: (thread: Thread) => Thread) => update(review => threads.changeThread(review, threadId, change))
 
-  const findThread = (review: Review, threadId: string) => review.threads.find(thread => thread.id === threadId)!
 
   /** The current branch's review, `undefined` when none was started. */
   const read = async () => store.load(await git.currentBranch())
@@ -95,26 +94,18 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     return git.showAt(review.base, path)
   }
 
-  /** What the agent has to act on: threads awaiting an answer, live threads ready to fix, pending batches with their threads. */
+  /** What the agent has to act on: threads awaiting an answer and threads ready to fix. Drafts stay hidden until their batch is submitted. */
   const agentQueue = async () => {
     const review = await read()
     if (!review) throw new ReviewNotFoundError(await git.currentBranch())
-    return {
-      awaiting: review.threads.filter(threads.isAwaitingAgent),
-      readyToFix: review.threads.filter(threads.isReadyToFix),
-      batches: pendingBatches(review).map(batch => ({
-        ...batch,
-        threads: batch.threadIds.map(id => findThread(review, id)).filter(thread => thread.status !== 'solved'),
-      })),
-    }
+    return { awaiting: review.threads.filter(threads.isAwaitingAgent), readyToFix: review.threads.filter(threads.isReadyToFix) }
   }
 
   const agent = {
     reply: (threadId: string, text: string) => onThread(threadId, thread => threads.addAgentMessage(thread, message(text))),
     propose: (threadId: string, text: string) => onThread(threadId, thread => threads.propose(thread, message(text))),
     reopen: (threadId: string, text?: string) => onThread(threadId, thread => threads.reopen(thread, text ? message(text) : undefined)),
-    solve: (threadId: string, text?: string) =>
-      onThread(threadId, thread => threads.solve(thread, text ? { ...message(text), author: 'agent' } : undefined)),
+    solve: (threadId: string, text?: string) => onThread(threadId, thread => threads.agentSolve(thread, text ? message(text) : undefined)),
     autoApply: (threadId: string, text: string) => onThread(threadId, thread => threads.autoApply(thread, message(text))),
     updateReviewPoints: (changes: Parameters<typeof updateReviewPoints>[1]) => update(review => updateReviewPoints(review, changes)),
     updateTests: (changes: Parameters<typeof updateTests>[1]) => update(review => updateTests(review, changes)),

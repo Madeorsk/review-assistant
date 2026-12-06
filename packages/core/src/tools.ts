@@ -75,7 +75,7 @@ export const createAgentTools = (service: ReviewService) => [
   ),
   tool(
     'list_agent_queue',
-    'List what needs the agent: how to handle it, then threads awaiting an answer, live threads ready to fix, pending batches with their unsolved threads.',
+    'List what needs the agent: how to handle it, then threads awaiting an answer and threads ready to fix.',
     {},
     async () => `${queueInstructions}\n\n${JSON.stringify(await service.agentQueue(), null, 2)}`,
   ),
@@ -99,7 +99,7 @@ export const createAgentTools = (service: ReviewService) => [
   ),
   tool(
     'auto_apply_thread',
-    'Close a live thread whose trivial fix you applied and committed without validation. Flags it auto-applied.',
+    'Close a thread whose trivial fix you applied and committed without validation. Flags it auto-applied.',
     { threadId, text },
     ({ threadId, text }) => service.agent.autoApply(threadId, text),
   ),

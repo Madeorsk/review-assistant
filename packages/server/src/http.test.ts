@@ -137,17 +137,16 @@ describe('HTTP API', () => {
     expect((await service.read())!.points[0].reviewed).toBe(true)
   })
 
-  it('submits a batch, or 409 when nothing is validated', async () => {
+  it('submits the batched comments, or 409 when none waits', async () => {
     const { call, service } = await setup()
     await service.start()
     expect((await call('/api/batches', { method: 'POST' })).status).toBe(409)
 
     const { threadId } = await service.user.comment({ anchor, kind: 'batched', text: 'later' })
-    await service.agent.propose(threadId, 'p')
-    await service.user.validate(threadId)
     const { status, body } = await call('/api/batches', { method: 'POST' })
     expect(status).toBe(201)
     expect(body.batch.threadIds).toEqual([threadId])
+    expect((await service.read())!.threads[0].status).toBe('open')
   })
 
   it('streams a change event when the review file changes', async () => {

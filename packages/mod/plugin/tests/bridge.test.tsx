@@ -77,17 +77,26 @@ describe('wake bridge', () => {
     expect(prompts).toHaveLength(0)
   })
 
-  test('wakes the agent to fix a submitted batch', async ($, on) => {
+  test('leaves batched drafts alone', async ($, on) => {
     const prompts = capturePrompts(on)
     const clock = mock.clock(on)
     const files = fakeRepo(on)
     await startSession($, on)
 
-    const queued = { ...question, id: 'b1', kind: 'batched', status: 'validated', messages: [{ id: 'p', author: 'agent', text: 'fix', at }] }
-    files.set(REVIEW_PATH, review([queued], [{ id: 'batch-1', threadIds: ['b1'], submittedAt: at }]))
+    files.set(REVIEW_PATH, review([{ ...question, id: 'b1', kind: 'batched', status: 'draft' }]))
     await clock.advance(3000)
+    expect(prompts).toHaveLength(0)
+  })
 
-    expect(prompts[0]).toContain('Review batch batch-1 submitted')
+  test('wakes the agent for the comments of a submitted batch', async ($, on) => {
+    const prompts = capturePrompts(on)
+    const clock = mock.clock(on)
+    const files = fakeRepo(on)
+    await startSession($, on)
+
+    files.set(REVIEW_PATH, review([{ ...question, id: 'b1', kind: 'batched', status: 'open' }], [{ id: 'batch-1', threadIds: ['b1'], submittedAt: at }]))
+    await clock.advance(3000)
+    expect(prompts).toEqual(['Review: 1 thread to answer. Call list_agent_queue and follow its instructions.'])
   })
 
   test('wakes the agent right away on a comment from the pane', async ($, on) => {
