@@ -1,5 +1,5 @@
 import { parseDiff, type Review } from '@review-assistant/core'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EditorView } from '@codemirror/view'
@@ -69,7 +69,6 @@ afterEach(() => {
 const posts = () => requests.filter(request => request.method === 'POST')
 const chunk = () => screen.findByRole('region', { name: /^Chunk 1 of 1/ })
 const codeLines = (element: HTMLElement) => [...element.querySelectorAll('.cm-line')].map(line => line.textContent)
-const row = (text: string) => screen.getAllByRole('row').find(element => element.querySelector('code')?.textContent === text)!
 
 describe('ReviewPage', () => {
   it('hints at /code-review-start when the branch has no review', async () => {
@@ -127,10 +126,19 @@ describe('ReviewPage', () => {
     await waitFor(() => expect(screen.queryByLabelText('Comment')).not.toBeInTheDocument())
   })
 
-  it('shows a related test from the file at HEAD when no hunk covers it', async () => {
+  it('shows the test list when a test is picked', async () => {
     render(<ReviewPage />)
     await userEvent.click(await screen.findByRole('button', { name: /b is 3/ }))
-    await waitFor(() => expect(row('it("b is 3", () => expect(b).toBe(3))')).toBeDefined())
+    const tests = screen.getByRole('region', { name: 'Tests' })
+    expect(within(tests).getByRole('listitem', { name: 'b is 3' })).toHaveTextContent('src/a.test.ts:1-1')
+  })
+
+  it('shows a non-critical file whole', async () => {
+    render(<ReviewPage />)
+    await userEvent.click(await screen.findByRole('button', { name: /Non-critical files/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'README.md' }))
+    const card = screen.getByRole('region', { name: 'README.md' })
+    await waitFor(() => expect(codeLines(card)).toEqual(['const a = 1', 'const b = 3', 'export { a, b }', '']))
   })
 
   it('validates a proposal and submits the batch', async () => {

@@ -119,7 +119,7 @@ describe('CodeSettings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Bigger code' }))
     const after = within(group).getByText(/px$/).textContent
     expect(Number.parseInt(after!)).toBe(Number.parseInt(before!) + 1)
-    expect(screen.getByRole('region', { name: 'a.ts' }).parentElement).toHaveStyle({ '--code-size': after })
+    expect(screen.getByRole('region', { name: 'Code of a.ts' }).parentElement).toHaveStyle({ '--code-size': after })
   })
 
   it('remembers the chosen theme in this browser', async () => {

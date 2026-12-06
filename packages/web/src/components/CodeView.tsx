@@ -124,7 +124,7 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
 
   return (
     <div className={cn('overflow-hidden rounded-lg border [&_.cm-editor]:max-h-[inherit] [&_.cm-scroller]:overflow-auto', className)} style={{ '--code-size': `${settings.size}px` } as CSSProperties}>
-      <div ref={host} aria-label={path} role="region" />
+      <div ref={host} aria-label={`Code of ${path}`} role="region" />
       {view ? blocks.map(block => createPortal(block.node, container(block.key), block.key)) : null}
     </div>
   )

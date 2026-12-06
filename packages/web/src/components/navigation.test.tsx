@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CodeView } from './CodeView.tsx'
 import { createNavigation, languageIdOf, type Navigation } from './navigation.ts'
 import { OpenInEditor } from './OpenInEditor.tsx'
-import { PeekCard } from './PeekCard.tsx'
+import { PeekCard } from './FileCard.tsx'
 import { useNavigableCard, useNavigation } from './useNavigation.ts'
 
 const ROOT = '/repo'

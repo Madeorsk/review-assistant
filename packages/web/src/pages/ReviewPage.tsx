@@ -1,27 +1,12 @@
-import {
-  anchorLabel,
-  focusTarget,
-  linesFor,
-  progress,
-  rankedPoints,
-  selectedRange,
-  snippetOf,
-  threadsFor,
-  type DiffFile,
-  type LineSelection,
-  type Review,
-  type ReviewFocus,
-} from '@review-assistant/core'
-import { useEffect, useState, type ReactNode } from 'react'
+import { progress, rankedPoints, type ReviewFocus } from '@review-assistant/core'
+import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { api, useFileText, useReview, useWorkspace } from '../api.ts'
-import { Check } from '../components/Check.tsx'
+import { api, useReview, useWorkspace } from '../api.ts'
 import { CodeSettings } from '../components/CodeSettings.tsx'
-import { DiffView } from '../components/DiffView.tsx'
-import { PeekCard } from '../components/PeekCard.tsx'
+import { FileCard, PeekCard } from '../components/FileCard.tsx'
 import { ReviewPoint } from '../components/ReviewPoint.tsx'
-import { Composer, ThreadView } from '../components/ThreadView.tsx'
+import { TestList } from '../components/TestList.tsx'
 import { useNavigation } from '../components/useNavigation.ts'
 
 const VERDICT_MARK = { none: '☐', ok: '✓', challenged: '⚑' }
@@ -29,63 +14,6 @@ const VERDICT_MARK = { none: '☐', ok: '✓', challenged: '⚑' }
 const SECTION_TITLE = 'mt-4 mb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase first:mt-0'
 
 const sameFocus = (a: ReviewFocus | null, b: ReviewFocus) => a?.kind === b.kind && a.id === b.id && a.chunk === b.chunk
-
-const Detail = ({ review, files, focus, act }: { review: Review; files: DiffFile[]; focus: ReviewFocus; act: (action: () => Promise<unknown>) => void }) => {
-  const [selection, setSelection] = useState<LineSelection>()
-  useEffect(() => setSelection(undefined), [focus.kind, focus.id, focus.chunk])
-  const target = focusTarget(review, focus)
-  const needsFile = !!target?.range && !linesFor(files, target).length
-  const fileText = useFileText(needsFile ? target?.file : undefined, review.head)
-  if (!target) return <p className="text-muted-foreground">This entry left the review.</p>
-
-  const lines = linesFor(files, target, fileText)
-  const range = selection && selectedRange(selection)
-
-  return (
-    <section className="grid gap-3">
-      <header className="flex items-baseline gap-4">
-        <h2 className="text-base font-semibold">{target.title}</h2>
-        {focus.kind === 'test' ? (
-          <Check label="OK" checked={target.verdict === 'ok'} onChange={checked => act(() => api.setVerdict(focus.id, checked ? 'ok' : 'none'))} />
-        ) : null}
-      </header>
-      {lines.length ? (
-        <DiffView
-          path={target.file}
-          lines={lines}
-          selection={selection}
-          onSelectionChange={setSelection}
-          composer={
-            range ? (
-              <Composer
-                rangeLabel={`${target.file}:${range.start}-${range.end}`}
-                onSubmit={comment =>
-                  act(async () => {
-                    await api.comment({ anchor: { file: target.file, range, snippet: snippetOf(lines, range) }, ...comment })
-                    setSelection(undefined)
-                  })
-                }
-              />
-            ) : undefined
-          }
-        />
-      ) : (
-        <p className="text-muted-foreground">No code to show for this entry.</p>
-      )}
-      {threadsFor(review, target).map(thread => (
-        <ThreadView
-          key={thread.id}
-          thread={thread}
-          anchor={anchorLabel(review, thread.anchor)}
-          onReply={text => act(() => api.reply(thread.id, text))}
-          onValidate={() => act(() => api.validate(thread.id))}
-          onApplyNow={applyNow => act(() => api.setApplyNow(thread.id, applyNow))}
-          onSolve={() => act(() => api.solve(thread.id))}
-        />
-      ))}
-    </section>
-  )
-}
 
 /** The review of the branch the server runs in: review points, tests, non-critical files, and the focused entry's code and threads. */
 export const ReviewPage = () => {
@@ -197,8 +125,12 @@ export const ReviewPage = () => {
                 openInEditor={!!workspace?.openInEditor}
                 act={act}
               />
+            ) : focus?.kind === 'test' ? (
+              <TestList focusedTest={focus.id} review={review} files={files} navigation={navigation} act={act} />
+            ) : focus?.kind === 'file' ? (
+              <FileCard review={review} file={focus.id} files={files} navigation={navigation} openInEditor={!!workspace?.openInEditor} act={act} />
             ) : focus ? (
-              <Detail review={review} files={files} focus={focus} act={act} />
+              <p className="text-muted-foreground">This entry left the review.</p>
             ) : (
               <p className="text-muted-foreground">Pick a review point, a test or a file.</p>
             )}
