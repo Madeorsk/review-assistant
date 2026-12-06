@@ -13,8 +13,8 @@ export class ApiError extends Error {
 const call = async <Result,>(path: string, init?: { method?: string; body?: unknown }): Promise<Result> => {
   const response = await fetch(path, {
     method: init?.method ?? 'GET',
-    headers: init?.body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+    headers: init?.method ? { 'content-type': 'application/json' } : undefined,
+    body: init?.method ? JSON.stringify(init.body ?? {}) : undefined,
   })
   const body = await response.json().catch(() => ({}))
   if (!response.ok) throw new ApiError(response.status, body.error ?? response.statusText)

@@ -54,6 +54,14 @@ const parse = <Schema extends z.ZodType>(schema: Schema, value: unknown): z.infe
   return result.data
 }
 
+/** True when the `Host` header names 127.0.0.1 or localhost on the port the request came in on. */
+export const isLocalHost = (request: IncomingMessage) => {
+  const port = request.socket.localPort
+  return request.headers.host === `127.0.0.1:${port}` || request.headers.host === `localhost:${port}`
+}
+
+const isJson = (request: IncomingMessage) => request.headers['content-type']?.split(';')[0].trim().toLowerCase() === 'application/json'
+
 const send = (response: ServerResponse, status: number, body: unknown) => {
   response.writeHead(status, { 'content-type': 'application/json' })
   response.end(JSON.stringify(body))
@@ -140,6 +148,8 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
     try {
+      if (!isLocalHost(request)) throw new HttpError(403, 'Host not allowed')
+      if (request.method !== 'GET' && request.method !== 'HEAD' && !isJson(request)) throw new HttpError(415, 'Writes need Content-Type: application/json')
       if (url.pathname.startsWith('/api/')) await api(request, response, url)
       else await asset(response, url.pathname)
     } catch (error) {

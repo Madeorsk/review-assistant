@@ -1,4 +1,5 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
+import { request as httpRequest } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -126,6 +127,54 @@ describe('HTTP API', () => {
     await reader.cancel()
     expect(received).toContain('event: change')
   }, 5000)
+})
+
+describe('cross-site protection', () => {
+  const raw = (url: string, options: { method?: string; headers?: Record<string, string>; body?: string }) =>
+    new Promise<number>((resolve, reject) => {
+      const request = httpRequest(url, { method: options.method ?? 'GET', headers: options.headers }, response => {
+        response.resume()
+        resolve(response.statusCode!)
+      })
+      request.on('error', reject)
+      request.end(options.body)
+    })
+
+  it.each(['localhost', '127.0.0.1'])('accepts the %s host on the server port', async name => {
+    const { web, service } = await setup()
+    await service.start()
+    const port = new URL(web.url).port
+    expect(await raw(new URL('/api/review', web.url).href, { headers: { host: `${name}:${port}` } })).toBe(200)
+  })
+
+  it.each(['evil.example', 'localhost:1', '127.0.0.1'])('refuses the host %s with 403', async host => {
+    const { web, service } = await setup()
+    await service.start()
+    expect(await raw(new URL('/api/review', web.url).href, { headers: { host } })).toBe(403)
+  })
+
+  it('refuses a write that is not JSON with 415, before touching the review', async () => {
+    const { web, service } = await setup()
+    await service.start()
+    const status = await raw(new URL('/api/threads', web.url).href, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: JSON.stringify({ anchor, kind: 'live', text: 'why?' }),
+    })
+    expect(status).toBe(415)
+    expect((await service.read())!.threads).toEqual([])
+  })
+
+  it('accepts a JSON write with a charset', async () => {
+    const { web, service } = await setup()
+    await service.start()
+    const status = await raw(new URL('/api/threads', web.url).href, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ anchor, kind: 'live', text: 'why?' }),
+    })
+    expect(status).toBe(201)
+  })
 })
 
 describe('web UI hosting', () => {
