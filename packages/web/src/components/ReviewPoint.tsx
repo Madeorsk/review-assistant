@@ -49,13 +49,14 @@ const ChunkCard = ({
     >
       <header className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
         <span className="rounded-full border px-2 font-mono text-[11px] text-muted-foreground">{`${step}/${total}`}</span>
-        <span className="font-mono text-xs">{label}</span>
+        <h3 className="text-base font-semibold tracking-tight">{chunk.title}</h3>
         {isUnchangedChunk(files, chunk) ? <span className="rounded-full bg-muted px-2 text-[11px] text-muted-foreground">context</span> : null}
         {openInEditor ? (
           <span className="ml-auto">
             <OpenInEditor file={chunk.file} line={chunk.range.start} />
           </span>
         ) : null}
+        <span className="basis-full font-mono text-xs text-muted-foreground">{label}</span>
         <p className="basis-full text-sm text-muted-foreground">{chunk.note}</p>
       </header>
       {text === undefined ? null : (

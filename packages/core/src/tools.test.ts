@@ -6,7 +6,7 @@ import { setupService } from './testing/service-setup.ts'
 const dataOf = (text: string) => JSON.parse(text.slice(text.indexOf('\n{') + 1))
 
 const anchor = { file: 'a.ts', range: { start: 2, end: 2 }, snippet: 'TWO' }
-const point = { rank: 1, title: 'Uppercase', explanation: 'The value is uppercased.', chunks: [{ file: 'a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' }] }
+const point = { rank: 1, title: 'Uppercase', explanation: 'The value is uppercased.', chunks: [{ title: 'Chunk title', file: 'a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' }] }
 
 describe('agent tools', () => {
   it('describe their input as a JSON Schema object', () => {

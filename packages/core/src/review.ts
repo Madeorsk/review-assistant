@@ -12,8 +12,9 @@ export const LineRangeSchema = z
   })
   .refine(range => range.end >= range.start, { message: 'end must not precede start', path: ['end'] })
 
-/** A head-side line range of a file with a note on its role in the point. May lie outside the changed hunks, as context. */
+/** A head-side line range of a file, titled in a few words, with a note on its role in the point. May lie outside the changed hunks, as context. */
 export const ChunkSchema = z.object({
+  title: z.string().min(1),
   file: z.string().min(1),
   range: LineRangeSchema,
   note: z.string().min(1),
@@ -160,10 +161,8 @@ const migrateTests = (input: object) => {
   }
 }
 
-/** Turns each critical part of an older review document into a one-chunk point, and test checks into verdicts. Other values pass through. */
-const migrate = (document: unknown) => {
-  if (typeof document !== 'object' || document === null) return document
-  const input = migrateTests(document)
+/** Turns each critical part of an older review document into a one-chunk point. Other values pass through. */
+const migrateParts = (input: object) => {
   if (!('criticalParts' in input) || 'points' in input) return input
   const { criticalParts, ...rest } = input as { criticalParts: unknown }
   if (!Array.isArray(criticalParts)) return input
@@ -180,9 +179,29 @@ const migrate = (document: unknown) => {
   }
 }
 
+type LegacyChunk = { title?: string; file: string }
+
+/** Titles each untitled chunk of an older document with its file name. */
+const migrateChunkTitles = (input: object) => {
+  if (!('points' in input) || !Array.isArray(input.points)) return input
+  const titled = (chunk: LegacyChunk) => ('title' in chunk || typeof chunk.file !== 'string' ? chunk : { ...chunk, title: chunk.file.split('/').at(-1) })
+  return {
+    ...input,
+    points: (input.points as { chunks?: unknown }[]).map(point =>
+      typeof point === 'object' && point !== null && Array.isArray(point.chunks) ? { ...point, chunks: (point.chunks as LegacyChunk[]).map(titled) } : point,
+    ),
+  }
+}
+
+/** Brings an older review document to the current shape; other values pass through. */
+const migrate = (document: unknown) => {
+  if (typeof document !== 'object' || document === null) return document
+  return migrateChunkTitles(migrateParts(migrateTests(document)))
+}
+
 /**
  * Validates an unknown value as a review document. An older document with critical parts gets one point per part,
- * and its tests get a verdict: `ok` when checked as reviewed.
+ * its tests get a verdict (`ok` when checked as reviewed), and its untitled chunks their file name as title.
  * Throws `InvalidReviewError` naming the first failing path.
  */
 export const parseReview = (input: unknown) => {

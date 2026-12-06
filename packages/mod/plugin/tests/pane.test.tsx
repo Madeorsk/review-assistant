@@ -29,7 +29,7 @@ const review = (overrides: Record<string, unknown> = {}) =>
     branch: 'feat/x',
     base: 'base123',
     head: 'head456',
-    points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' }], reviewed: false }],
+    points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'e', chunks: [{ title: 'Chunk title', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' }], reviewed: false }],
     tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 2, end: 2 }, title: 'uppercases two', verdict: 'ok' }],
     nonCriticalFiles: ['README.md'],
     threads: [],
@@ -68,15 +68,15 @@ describe('review pane', () => {
     test(`shows a point with its chunks only, one at a time, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       const chunks = [
-        { file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' },
-        { file: 'src/a.test.ts', range: { start: 2, end: 2 }, note: 'Pins it' },
+        { title: 'Chunk title', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' },
+        { title: 'Pin it', file: 'src/a.test.ts', range: { start: 2, end: 2 }, note: 'Pins it' },
       ]
       files.set(REVIEW_PATH, review({ points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'Two becomes TWO.', chunks, reviewed: false }] }))
       const ui = await $.ui.mount({ ...PANE, surface })
 
       await ui.press({ key: 'point:p1' })
       expect(await ui.find({ type: 'Text', text: 'Two becomes TWO.' })).toBeDefined()
-      expect((await ui.find({ key: 'chunk:1' }))?.text).toContain('2/2 src/a.test.ts:2-2')
+      expect((await ui.find({ key: 'chunk:1' }))?.text).toContain('2/2 Pin it src/a.test.ts:2-2')
       expect(await ui.find({ key: 'line:2' })).toBeDefined()
       expect(await ui.find({ key: 'line:1' })).toBeUndefined()
       expect(await ui.find({ key: 'line:3' })).toBeUndefined()
@@ -117,8 +117,8 @@ describe('review pane', () => {
     test(`lists a point's walkthrough steps, a step showing its chunk with its lines selected, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       const chunks = [
-        { file: 'src/a.ts', range: { start: 1, end: 3 }, note: 'Uppercases the value' },
-        { file: 'src/a.test.ts', range: { start: 1, end: 3 }, note: 'Pins it' },
+        { title: 'Chunk title', file: 'src/a.ts', range: { start: 1, end: 3 }, note: 'Uppercases the value' },
+        { title: 'Chunk title', file: 'src/a.test.ts', range: { start: 1, end: 3 }, note: 'Pins it' },
       ]
       const steps = [
         { text: 'two becomes TWO', chunk: 0, lines: { start: 2, end: 2 } },
@@ -131,7 +131,7 @@ describe('review pane', () => {
       expect((await ui.find({ key: 'step:1' }))?.text).toContain('2. the test expects TWO')
 
       await ui.press({ key: 'step:1' })
-      expect((await ui.find({ key: 'chunk:1' }))?.text).toContain('▾ 2/2 src/a.test.ts:1-3')
+      expect((await ui.find({ key: 'chunk:1' }))?.text).toContain('▾ 2/2 Chunk title src/a.test.ts:1-3')
       expect((await ui.find({ key: 'line:2' }))?.text).toContain('┃')
       expect((await ui.find({ key: 'line:3' }))?.text).toContain('▶')
       await ui.unmount()

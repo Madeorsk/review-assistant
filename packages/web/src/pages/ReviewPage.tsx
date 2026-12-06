@@ -227,7 +227,7 @@ export const ReviewPage = () => {
                         `chunk:${point.id}:${index}`,
                         false,
                         () => setFocus({ kind: 'point', id: point.id, chunk: index }),
-                        <span className="font-mono text-xs text-muted-foreground">{`${chunk.file}:${chunk.range.start}-${chunk.range.end}`}</span>,
+                        <span className="text-xs text-muted-foreground">{chunk.title}</span>,
                       ),
                     )}
                   </ul>

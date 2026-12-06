@@ -216,9 +216,10 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
           {point.chunks.map((other, index) => (
             <Box key={`chunk:${index}`} flexDirection="column">
               <Button key={`chunk:${index}`} plain dimColor={index !== active} onPress={() => goToChunk(index)}>
-                {`${index === active ? '▾' : '▸'} ${index + 1}/${point.chunks.length} ${other.file}:${other.range.start}-${other.range.end} `}
-                <Text dimColor>{other.note}</Text>
+                {`${index === active ? '▾' : '▸'} ${index + 1}/${point.chunks.length} ${other.title} `}
+                <Text dimColor>{`${other.file}:${other.range.start}-${other.range.end}`}</Text>
               </Button>
+              {index === active ? <Text dimColor>{other.note}</Text> : null}
               {index === active ? code : null}
             </Box>
           ))}

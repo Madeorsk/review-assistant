@@ -131,7 +131,7 @@ describe('HTTP API', () => {
   it('checks a review point as reviewed', async () => {
     const { call, service } = await setup()
     await service.start()
-    await service.setReviewPoints([{ rank: 1, title: 't', explanation: 'e', chunks: [{ file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' }] }])
+    await service.setReviewPoints([{ rank: 1, title: 't', explanation: 'e', chunks: [{ title: 'Chunk title', file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' }] }])
     const [{ id }] = (await service.read())!.points
     expect((await call('/api/reviewed', { method: 'POST', body: { id, reviewed: true } })).status).toBe(200)
     expect((await service.read())!.points[0].reviewed).toBe(true)

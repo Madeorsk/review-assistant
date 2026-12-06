@@ -12,8 +12,8 @@ const aReview = (overrides: Partial<Review> = {}): Review => ({
   base: 'base123',
   head: 'head456',
   points: [
-    { id: 'p2', rank: 2, title: 'Exports both', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 3, end: 3 }, note: 'Export line' }], reviewed: true },
-    { id: 'p1', rank: 1, title: 'Changes b', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'New value' }], reviewed: false },
+    { id: 'p2', rank: 2, title: 'Exports both', explanation: 'e', chunks: [{ title: 'Chunk title', file: 'src/a.ts', range: { start: 3, end: 3 }, note: 'Export line' }], reviewed: true },
+    { id: 'p1', rank: 1, title: 'Changes b', explanation: 'e', chunks: [{ title: 'Chunk title', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'New value' }], reviewed: false },
   ],
   tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 1, end: 1 }, title: 'b is 3', summary: 'Pins new value', verdict: 'none' }],
   nonCriticalFiles: ['README.md'],
@@ -245,7 +245,7 @@ describe('ReviewPage', () => {
     })
 
     it('focuses the next unreviewed point once one is checked, by key or by its checkbox', async () => {
-      const third = { id: 'p3', rank: 3, title: 'Adds c', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 3, end: 3 }, note: 'Export' }], reviewed: false }
+      const third = { id: 'p3', rank: 3, title: 'Adds c', explanation: 'e', chunks: [{ title: 'Chunk title', file: 'src/a.ts', range: { start: 3, end: 3 }, note: 'Export' }], reviewed: false }
       review = aReview({ points: [...aReview().points, third] })
       render(<ReviewPage />)
       await screen.findByText('points 1/3 · tests 0/1')

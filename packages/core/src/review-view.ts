@@ -21,7 +21,7 @@ export const progress = (review: Review) => ({
 export const rankedPoints = (review: Review) => [...review.points].sort((a, b) => a.rank - b.rank)
 
 /** True when no added or deleted line of the diff falls inside the chunk's range: a context chunk. */
-export const isUnchangedChunk = (files: readonly DiffFile[], chunk: Chunk) => {
+export const isUnchangedChunk = (files: readonly DiffFile[], chunk: Pick<Chunk, 'file' | 'range'>) => {
   const file = files.find(candidate => candidate.path === chunk.file)
   const inRange = (line: number) => line >= chunk.range.start && line <= chunk.range.end
   return !(file?.hunks ?? []).some(hunk => {

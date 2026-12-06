@@ -20,8 +20,8 @@ describe('parseReview', () => {
 
   it('accepts a point whose chunks span several files', () => {
     const chunks = [
-      { file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks the token' },
-      { file: 'src/session.ts', range: { start: 3, end: 4 }, note: 'Calls the check' },
+      { title: 'Chunk title', file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks the token' },
+      { title: 'Chunk title', file: 'src/session.ts', range: { start: 3, end: 4 }, note: 'Calls the check' },
     ]
     expect(parseReview(aReview({ points: [aReviewPoint({ chunks })] })).points[0].chunks).toEqual(chunks)
   })
@@ -35,6 +35,16 @@ describe('parseReview', () => {
   it('rejects a step on a missing chunk, or on lines outside its chunk', () => {
     expect(failingPath(aReview({ points: [aReviewPoint({ steps: [{ text: 't', chunk: 1, lines: { start: 12, end: 12 } }] })] }))).toBe('points.0.steps.0.chunk')
     expect(failingPath(aReview({ points: [aReviewPoint({ steps: [{ text: 't', chunk: 0, lines: { start: 18, end: 25 } }] })] }))).toBe('points.0.steps.0.lines')
+  })
+
+  it('titles each untitled chunk of an older document with its file name', () => {
+    const untitled = { ...aReviewPoint(), chunks: [{ file: 'src/session/check.ts', range: { start: 1, end: 2 }, note: 'n' }] }
+    expect(parseReview({ ...aReview(), points: [untitled] }).points[0].chunks[0].title).toBe('check.ts')
+  })
+
+  it('rejects a chunk with an empty title', () => {
+    const chunk = { title: '', file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' }
+    expect(failingPath(aReview({ points: [aReviewPoint({ chunks: [chunk] })] }))).toBe('points.0.chunks.0.title')
   })
 
   it('rejects a point without chunks', () => {
@@ -56,7 +66,7 @@ describe('parseReview', () => {
         rank: 1,
         title: 'verifyToken',
         explanation: 'Checks session tokens',
-        chunks: [{ file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks session tokens' }],
+        chunks: [{ title: 'auth.ts', file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks session tokens' }],
         reviewed: true,
       },
       {
@@ -64,7 +74,7 @@ describe('parseReview', () => {
         rank: 2,
         title: 'src/db.ts',
         explanation: 'Opens the pool',
-        chunks: [{ file: 'src/db.ts', range: { start: 1, end: 2 }, note: 'Opens the pool' }],
+        chunks: [{ title: 'db.ts', file: 'src/db.ts', range: { start: 1, end: 2 }, note: 'Opens the pool' }],
         reviewed: false,
       },
     ])
@@ -118,7 +128,7 @@ describe('parseReview', () => {
 })
 
 describe('updateReviewPoints', () => {
-  const chunk = { file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks session tokens' }
+  const chunk = { title: 'Chunk title', file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks session tokens' }
   const review = aReview({
     points: [aReviewPoint({ id: 'a', chunks: [chunk], reviewed: true }), aReviewPoint({ id: 'b', chunks: [chunk], reviewed: true })],
   })

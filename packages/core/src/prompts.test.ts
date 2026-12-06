@@ -53,6 +53,7 @@ describe('review instructions', () => {
     expect(reviewInstructions).toContain('as small as possible, never a whole file')
     expect(reviewInstructions).toContain('ordered by the flow of the code')
     expect(reviewInstructions).toContain('a note explaining its role')
+    expect(reviewInstructions).toContain('a title of a few words')
     expect(reviewInstructions).toContain('Every changed hunk must land in a review point or a non-critical file')
     expect(reviewInstructions).toContain('only when it adds to the title')
   })

@@ -8,7 +8,7 @@ const review = (threads: unknown[], batches: unknown[] = []) =>
     branch: 'feat/x',
     base: 'base123',
     head: 'head456',
-    points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'Uppercases' }], reviewed: false }],
+    points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'e', chunks: [{ title: 'Chunk title', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'Uppercases' }], reviewed: false }],
     tests: [],
     nonCriticalFiles: [],
     threads,

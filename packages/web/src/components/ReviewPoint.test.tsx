@@ -18,8 +18,8 @@ const point: Point = {
   title: 'b becomes 3',
   explanation: 'The constant b changes and its caller logs it.',
   chunks: [
-    { file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'New value' },
-    { file: 'src/b.ts', range: { start: 2, end: 2 }, note: 'Logged here' },
+    { title: 'Bump b', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'New value' },
+    { title: 'Log b', file: 'src/b.ts', range: { start: 2, end: 2 }, note: 'Logged here' },
   ],
   reviewed: false,
 }
@@ -51,10 +51,12 @@ const card = (step: number) => screen.getByRole('region', { name: new RegExp(`^C
 const codeLines = (element: HTMLElement) => [...element.querySelectorAll('.cm-line')].map(line => line.textContent)
 
 describe('ReviewPoint', () => {
-  it('shows the title, the explanation, then each chunk in order with its file, lines and note', () => {
+  it('shows the title, the explanation, then each chunk in order with its title, file, lines and note', () => {
     show()
     expect(screen.getByRole('heading', { name: '#1 b becomes 3' })).toBeInTheDocument()
     expect(screen.getByText('The constant b changes and its caller logs it.')).toBeInTheDocument()
+    expect(within(card(1)).getByRole('heading', { name: 'Bump b' })).toBeInTheDocument()
+    expect(within(card(2)).getByRole('heading', { name: 'Log b' })).toBeInTheDocument()
     expect(within(card(1)).getByText('src/a.ts:2-2')).toBeInTheDocument()
     expect(within(card(1)).getByText('New value')).toBeInTheDocument()
     expect(within(card(2)).getByText('src/b.ts:2-2')).toBeInTheDocument()
@@ -115,7 +117,7 @@ describe('ReviewPoint', () => {
   })
 
   it('floats the comment box over the code without moving any line, and closes it on Escape', async () => {
-    show({ point: { ...point, chunks: [{ file: 'src/a.ts', range: { start: 1, end: 5 }, note: 'All' }] } })
+    show({ point: { ...point, chunks: [{ title: 'Chunk title', file: 'src/a.ts', range: { start: 1, end: 5 }, note: 'All' }] } })
     const chunk = screen.getByRole('region', { name: /^Chunk 1 of 1/ })
     await waitFor(() => expect(chunk.querySelectorAll('.cm-line')).toHaveLength(5))
     const view = EditorView.findFromDOM(chunk.querySelector('.cm-editor') as HTMLElement)!

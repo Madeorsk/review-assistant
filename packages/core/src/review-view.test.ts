@@ -8,15 +8,15 @@ const review: Review = {
   base: 'b',
   head: 'h',
   points: [
-    { id: 'p2', rank: 2, title: 'Second', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 20, end: 22 }, note: 'second' }], reviewed: true },
+    { id: 'p2', rank: 2, title: 'Second', explanation: 'e', chunks: [{ title: 'Chunk title', file: 'src/a.ts', range: { start: 20, end: 22 }, note: 'second' }], reviewed: true },
     {
       id: 'p1',
       rank: 1,
       title: 'Upper',
       explanation: 'e',
       chunks: [
-        { file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'first' },
-        { file: 'src/b.ts', range: { start: 7, end: 9 }, note: 'caller' },
+        { title: 'Chunk title', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'first' },
+        { title: 'Chunk title', file: 'src/b.ts', range: { start: 7, end: 9 }, note: 'caller' },
       ],
       reviewed: false,
     },
@@ -70,17 +70,16 @@ describe('review view', () => {
   })
 
   it('flags a chunk without added or deleted lines as unchanged', () => {
-    const note = 'n'
-    expect(isUnchangedChunk(files, { file: 'src/a.ts', range: { start: 2, end: 2 }, note })).toBe(false)
-    expect(isUnchangedChunk(files, { file: 'src/a.ts', range: { start: 3, end: 3 }, note })).toBe(true)
-    expect(isUnchangedChunk(files, { file: 'src/a.ts', range: { start: 20, end: 22 }, note })).toBe(true)
-    expect(isUnchangedChunk(files, { file: 'src/other.ts', range: { start: 1, end: 1 }, note })).toBe(true)
+    expect(isUnchangedChunk(files, { file: 'src/a.ts', range: { start: 2, end: 2 } })).toBe(false)
+    expect(isUnchangedChunk(files, { file: 'src/a.ts', range: { start: 3, end: 3 } })).toBe(true)
+    expect(isUnchangedChunk(files, { file: 'src/a.ts', range: { start: 20, end: 22 } })).toBe(true)
+    expect(isUnchangedChunk(files, { file: 'src/other.ts', range: { start: 1, end: 1 } })).toBe(true)
   })
 
   it('flags a chunk holding only a deletion as changed', () => {
     const deletion = parseDiff(['diff --git a/c.ts b/c.ts', '--- a/c.ts', '+++ b/c.ts', '@@ -1,3 +1,2 @@', ' one', '-two', ' three', ''].join('\n'))
-    expect(isUnchangedChunk(deletion, { file: 'c.ts', range: { start: 2, end: 2 }, note: 'n' })).toBe(false)
-    expect(isUnchangedChunk(deletion, { file: 'c.ts', range: { start: 5, end: 6 }, note: 'n' })).toBe(true)
+    expect(isUnchangedChunk(deletion, { file: 'c.ts', range: { start: 2, end: 2 } })).toBe(false)
+    expect(isUnchangedChunk(deletion, { file: 'c.ts', range: { start: 5, end: 6 } })).toBe(true)
   })
 
   it('resolves the focused entry, or nothing once it left the review', () => {
