@@ -1,4 +1,4 @@
-import type { LineRange } from '@review-assistant/core'
+import type { LineRange, Review } from '@review-assistant/core'
 import type { Transport } from '@codemirror/lsp-client'
 import { EditorView } from '@codemirror/view'
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
@@ -12,6 +12,7 @@ import { PeekCard } from './PeekCard.tsx'
 import { useNavigableCard, useNavigation } from './useNavigation.ts'
 
 const ROOT = '/repo'
+const review: Review = { branch: 'feat/x', base: 'b', head: 'h', points: [], tests: [], nonCriticalFiles: [], threads: [], batches: [], revision: 1 }
 const fileText = (name: string) => Array.from({ length: 12 }, (_, index) => `const ${name}${index + 1} = ${index + 1}`).join('\n')
 
 /** A fake language server answering definition requests with `target`, one per test. */
@@ -60,7 +61,16 @@ const Page = ({ target }: { target: { file: string; line: number } }) => {
       <Chunk navigation={navigation} range={{ start: 1, end: 3 }} label="Chunk 1" />
       <Chunk navigation={navigation} range={{ start: 8, end: 10 }} label="Chunk 2" />
       {peeks.map(file => (
-        <PeekCard key={file} file={file} files={[]} navigation={navigation} openInEditor={false} onClose={() => setPeeks(open => open.filter(other => other !== file))} />
+        <PeekCard
+          key={file}
+          review={review}
+          file={file}
+          files={[]}
+          navigation={navigation}
+          openInEditor={false}
+          onClose={() => setPeeks(open => open.filter(other => other !== file))}
+          act={() => undefined}
+        />
       ))}
     </>
   )

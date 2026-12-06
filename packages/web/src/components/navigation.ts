@@ -37,7 +37,17 @@ const linkField = StateField.define({
 
 const navigationTheme = EditorView.baseTheme({
   '.cm-definition-link, .cm-definition-link *': { cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: '3px' },
-  '.cm-tooltip.cm-tooltip-hover': { borderRadius: '8px', boxShadow: '0 10px 30px rgba(0,0,0,.35)', maxWidth: '640px', maxHeight: '320px', overflow: 'auto', padding: '6px 10px' },
+  '.cm-tooltip.cm-tooltip-hover': {
+    backgroundColor: 'inherit !important',
+    color: 'inherit',
+    border: '1px solid rgba(127, 127, 127, 0.35) !important',
+    borderRadius: '8px',
+    boxShadow: '0 10px 30px rgba(0,0,0,.35)',
+    maxWidth: '640px',
+    maxHeight: '320px',
+    overflow: 'auto',
+    padding: '6px 10px',
+  },
   '.cm-tooltip pre, .cm-tooltip code': { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', whiteSpace: 'pre-wrap', margin: '0' },
 })
 

@@ -1,0 +1,101 @@
+import { parseDiff, type Review, type ReviewPoint as Point } from '@review-assistant/core'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ReviewPoint } from './ReviewPoint.tsx'
+
+const TEXTS: Record<string, string> = {
+  'src/a.ts': ['const a = 1', 'const b = 3', 'export { a, b }', 'const c = 4', 'const d = 5'].join('\n'),
+  'src/b.ts': ['import { b } from "./a"', 'console.log(b)'].join('\n'),
+}
+
+const files = parseDiff(['diff --git a/src/a.ts b/src/a.ts', '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1,3 +1,3 @@', ' const a = 1', '-const b = 2', '+const b = 3', ' export { a, b }', ''].join('\n'))
+
+const point: Point = {
+  id: 'p1',
+  rank: 1,
+  title: 'b becomes 3',
+  explanation: 'The constant b changes and its caller logs it.',
+  chunks: [
+    { file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'New value' },
+    { file: 'src/b.ts', range: { start: 2, end: 2 }, note: 'Logged here' },
+  ],
+  reviewed: false,
+}
+
+const review: Review = { branch: 'feat/x', base: 'b', head: 'h', points: [point], tests: [], nonCriticalFiles: [], threads: [], batches: [], revision: 1 }
+
+let posts: { path: string; body: unknown }[]
+
+beforeEach(() => {
+  posts = []
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    if (init?.method === 'POST') posts.push({ path, body: JSON.parse(String(init.body)) })
+    const file = new URL(path, 'http://x').searchParams.get('path')
+    return new Response(JSON.stringify(file ? { text: TEXTS[file] } : { ok: true }), { status: 200 })
+  })
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+const show = (overrides: Partial<Parameters<typeof ReviewPoint>[0]> = {}) => {
+  const act = vi.fn((action: () => Promise<unknown>) => void action())
+  render(<ReviewPoint point={point} review={review} files={files} navigation={undefined} openInEditor={false} act={act} {...overrides} />)
+  return { act }
+}
+
+const card = (step: number) => screen.getByRole('region', { name: new RegExp(`^Chunk ${step} of 2`) })
+const codeLines = (element: HTMLElement) => [...element.querySelectorAll('.cm-line')].map(line => line.textContent)
+
+describe('ReviewPoint', () => {
+  it('shows the title, the explanation, then each chunk in order with its file, lines and note', () => {
+    show()
+    expect(screen.getByRole('heading', { name: '#1 b becomes 3' })).toBeInTheDocument()
+    expect(screen.getByText('The constant b changes and its caller logs it.')).toBeInTheDocument()
+    expect(within(card(1)).getByText('src/a.ts:2-2')).toBeInTheDocument()
+    expect(within(card(1)).getByText('New value')).toBeInTheDocument()
+    expect(within(card(2)).getByText('src/b.ts:2-2')).toBeInTheDocument()
+    expect(card(1).compareDocumentPosition(card(2)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('limits each chunk to its lines, with the git change', async () => {
+    show()
+    await waitFor(() => expect(codeLines(card(1))).toEqual(['const b = 3']))
+    expect(within(card(1)).getByLabelText('Removed lines')).toHaveTextContent('const b = 2')
+    await waitFor(() => expect(codeLines(card(2))).toEqual(['console.log(b)']))
+  })
+
+  it('flags a chunk outside the changed lines as context', () => {
+    show()
+    expect(within(card(2)).getByText('context')).toBeInTheDocument()
+    expect(within(card(1)).queryByText('context')).not.toBeInTheDocument()
+  })
+
+  it('checks the point as reviewed', async () => {
+    show()
+    await userEvent.click(screen.getByLabelText('Reviewed'))
+    expect(posts).toEqual([{ path: '/api/reviewed', body: { id: 'p1', reviewed: true } }])
+  })
+
+  it('shows threads under the lines of the chunk they are anchored in', async () => {
+    const thread = {
+      id: 'th1',
+      anchor: { file: 'src/b.ts', range: { start: 2, end: 2 }, snippet: 'console.log(b)' },
+      kind: 'live' as const,
+      status: 'open' as const,
+      applyNow: false,
+      autoApplied: false,
+      messages: [{ id: 'm1', author: 'user' as const, text: 'Why log?', at: '2026-11-28T10:00:00.000Z' }],
+    }
+    show({ review: { ...review, threads: [thread] } })
+    expect(await within(card(2)).findByText('Why log?')).toBeInTheDocument()
+    expect(within(card(1)).queryByText('Why log?')).not.toBeInTheDocument()
+  })
+
+  it('offers to open a chunk in the editor only when the server has one', () => {
+    show({ openInEditor: true })
+    expect(within(card(1)).getByRole('button', { name: 'Open in editor' })).toBeInTheDocument()
+  })
+})

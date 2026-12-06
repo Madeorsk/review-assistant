@@ -88,3 +88,21 @@ export const useReview = () => {
   }, [reload])
   return { state, reload }
 }
+
+/** Text of a repo file at HEAD, fetched again when `path` or `head` changes; `undefined` while loading, `''` when missing. */
+export const useFileText = (path: string | undefined, head?: string) => {
+  const [text, setText] = useState<string>()
+  useEffect(() => {
+    setText(undefined)
+    if (!path) return
+    let isCurrent = true
+    api
+      .file(path)
+      .then(result => isCurrent && setText(result))
+      .catch(() => isCurrent && setText(''))
+    return () => {
+      isCurrent = false
+    }
+  }, [path, head])
+  return text
+}

@@ -2,6 +2,7 @@ import { parseDiff, type Review } from '@review-assistant/core'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { EditorView } from '@codemirror/view'
 import { ReviewPage } from './ReviewPage.tsx'
 
 const at = '2026-11-28T10:00:00.000Z'
@@ -42,7 +43,7 @@ beforeEach(() => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     requests.push({ method, path: input, body })
     if (input === '/api/review') return review ? json(200, { review, files }) : json(404, { error: 'No review for this branch. Run /code-review-start in Claude Code.' })
-    if (input.startsWith('/api/file')) return json(200, { text: 'it("b is 3", () => expect(b).toBe(3))\n' })
+    if (input.startsWith('/api/file')) return json(200, { text: input.includes('a.test.ts') ? 'it("b is 3", () => expect(b).toBe(3))\n' : 'const a = 1\nconst b = 3\nexport { a, b }\n' })
     if (input === '/api/batches' && !review?.threads.some(t => t.status === 'validated')) return json(409, { error: 'No validated batched thread to submit' })
     return json(200, { ok: true })
   })
@@ -66,6 +67,8 @@ afterEach(() => {
 })
 
 const posts = () => requests.filter(request => request.method === 'POST')
+const chunk = () => screen.findByRole('region', { name: /^Chunk 1 of 1/ })
+const codeLines = (element: HTMLElement) => [...element.querySelectorAll('.cm-line')].map(line => line.textContent)
 const row = (text: string) => screen.getAllByRole('row').find(element => element.querySelector('code')?.textContent === text)!
 
 describe('ReviewPage', () => {
@@ -90,10 +93,12 @@ describe('ReviewPage', () => {
     expect(within(nav).getByText('README.md')).toBeInTheDocument()
   })
 
-  it('shows the focused chunk code and checks its point as reviewed', async () => {
+  it('shows the focused point with its chunk code and checks it as reviewed', async () => {
     render(<ReviewPage />)
     await userEvent.click(await screen.findByRole('button', { name: /src\/a\.ts:2-2/ }))
-    expect(row('const b = 3')).toBeDefined()
+    expect(screen.getByRole('heading', { name: '#1 Changes b' })).toBeInTheDocument()
+    const card = await chunk()
+    await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
 
     await userEvent.click(screen.getByLabelText('Reviewed'))
 
@@ -103,8 +108,10 @@ describe('ReviewPage', () => {
   it('opens a thread on the selected lines with their snippet', async () => {
     render(<ReviewPage />)
     await userEvent.click(await screen.findByRole('button', { name: /src\/a\.ts:2-2/ }))
-    fireEvent.mouseDown(row('const b = 3'))
-    fireEvent.mouseUp(window)
+    const card = await chunk()
+    await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
+    const view = EditorView.findFromDOM(card.querySelector('.cm-editor') as HTMLElement)!
+    act(() => view.dispatch({ selection: { anchor: view.state.doc.line(2).from, head: view.state.doc.line(2).to }, userEvent: 'select' }))
 
     await userEvent.click(screen.getByLabelText('Apply now'))
     await userEvent.type(screen.getByLabelText('Comment'), 'Why 3?')
@@ -142,7 +149,7 @@ describe('ReviewPage', () => {
     })
     render(<ReviewPage />)
     await userEvent.click(await screen.findByRole('button', { name: /src\/a\.ts:2-2/ }))
-    await userEvent.click(screen.getByRole('button', { name: 'Validate proposal' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Validate proposal' }))
     expect(posts().at(-1)).toMatchObject({ path: '/api/threads/th1/validate' })
 
     review = { ...review, threads: review.threads.map(t => ({ ...t, status: 'validated' as const })) }

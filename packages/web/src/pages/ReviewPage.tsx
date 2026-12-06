@@ -12,14 +12,17 @@ import {
   type Review,
   type ReviewFocus,
 } from '@review-assistant/core'
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
-import { api, useReview } from '../api.ts'
+import { api, useFileText, useReview, useWorkspace } from '../api.ts'
+import { Check } from '../components/Check.tsx'
+import { CodeSettings } from '../components/CodeSettings.tsx'
 import { DiffView } from '../components/DiffView.tsx'
+import { PeekCard } from '../components/PeekCard.tsx'
+import { ReviewPoint } from '../components/ReviewPoint.tsx'
 import { Composer, ThreadView } from '../components/ThreadView.tsx'
+import { useNavigation } from '../components/useNavigation.ts'
 
 const VERDICT_MARK = { none: '☐', ok: '✓', challenged: '⚑' }
 
@@ -27,41 +30,12 @@ const SECTION_TITLE = 'mt-4 mb-1.5 text-xs font-medium tracking-wide text-muted-
 
 const sameFocus = (a: ReviewFocus | null, b: ReviewFocus) => a?.kind === b.kind && a.id === b.id && a.chunk === b.chunk
 
-/** Text of a file at HEAD, fetched when `path` is set; `undefined` while loading or when missing. */
-const useFileAtHead = (path: string | undefined) => {
-  const [text, setText] = useState<string>()
-  useEffect(() => {
-    setText(undefined)
-    if (!path) return
-    let isCurrent = true
-    api
-      .file(path)
-      .then(result => isCurrent && setText(result))
-      .catch(() => undefined)
-    return () => {
-      isCurrent = false
-    }
-  }, [path])
-  return text
-}
-
-/** A labelled checkbox. */
-const Check = ({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) => {
-  const id = useId()
-  return (
-    <div className="flex items-center gap-2">
-      <Checkbox id={id} checked={checked} onCheckedChange={value => onChange(value === true)} />
-      <Label htmlFor={id}>{label}</Label>
-    </div>
-  )
-}
-
 const Detail = ({ review, files, focus, act }: { review: Review; files: DiffFile[]; focus: ReviewFocus; act: (action: () => Promise<unknown>) => void }) => {
   const [selection, setSelection] = useState<LineSelection>()
   useEffect(() => setSelection(undefined), [focus.kind, focus.id, focus.chunk])
   const target = focusTarget(review, focus)
   const needsFile = !!target?.range && !linesFor(files, target).length
-  const fileText = useFileAtHead(needsFile ? target?.file : undefined)
+  const fileText = useFileText(needsFile ? target?.file : undefined, review.head)
   if (!target) return <p className="text-muted-foreground">This entry left the review.</p>
 
   const lines = linesFor(files, target, fileText)
@@ -71,7 +45,6 @@ const Detail = ({ review, files, focus, act }: { review: Review; files: DiffFile
     <section className="grid gap-3">
       <header className="flex items-baseline gap-4">
         <h2 className="text-base font-semibold">{target.title}</h2>
-        {focus.kind === 'point' ? <Check label="Reviewed" checked={!!target.reviewed} onChange={checked => act(() => api.setReviewed(focus.id, checked))} /> : null}
         {focus.kind === 'test' ? (
           <Check label="OK" checked={target.verdict === 'ok'} onChange={checked => act(() => api.setVerdict(focus.id, checked ? 'ok' : 'none'))} />
         ) : null}
@@ -120,6 +93,8 @@ export const ReviewPage = () => {
   const [focus, setFocus] = useState<ReviewFocus | null>(null)
   const [showNonCritical, setShowNonCritical] = useState(false)
   const [error, setError] = useState<string>()
+  const workspace = useWorkspace()
+  const { navigation, peeks, closePeek } = useNavigation(workspace)
 
   const act = (action: () => Promise<unknown>) => {
     setError(undefined)
@@ -134,6 +109,7 @@ export const ReviewPage = () => {
 
   const { review, files } = state
   const stats = progress(review)
+  const focusedPoint = focus?.kind === 'point' ? review.points.find(point => point.id === focus.id) : undefined
   const entry = (key: ReviewFocus, label: ReactNode) => (
     <li key={`${key.kind}:${key.id}:${key.chunk ?? ''}`}>
       <button
@@ -154,7 +130,10 @@ export const ReviewPage = () => {
         <Button type="button" size="sm" disabled={stats.batchable === 0} onClick={() => act(api.submitBatch)}>
           {`Submit batch (${stats.batchable})`}
         </Button>
-        <span className="ml-auto text-xs text-muted-foreground">Live comments wake the agent only while the Claude Code mod runs.</span>
+        <span className="text-xs text-muted-foreground">Live comments wake the agent only while the Claude Code mod runs.</span>
+        <span className="ml-auto">
+          <CodeSettings />
+        </span>
       </header>
       {error ? (
         <p role="alert" className="px-4 py-2 text-sm text-destructive">
@@ -207,7 +186,35 @@ export const ReviewPage = () => {
           {showNonCritical ? <ul>{review.nonCriticalFiles.map(file => entry({ kind: 'file', id: file }, <span>{file}</span>))}</ul> : null}
         </nav>
         <main className="flex-1 overflow-y-auto px-6 py-4">
-          {focus ? <Detail review={review} files={files} focus={focus} act={act} /> : <p className="text-muted-foreground">Pick a review point, a test or a file.</p>}
+          <div className="grid gap-4">
+            {focusedPoint ? (
+              <ReviewPoint
+                point={focusedPoint}
+                focusedChunk={focus?.chunk}
+                review={review}
+                files={files}
+                navigation={navigation}
+                openInEditor={!!workspace?.openInEditor}
+                act={act}
+              />
+            ) : focus ? (
+              <Detail review={review} files={files} focus={focus} act={act} />
+            ) : (
+              <p className="text-muted-foreground">Pick a review point, a test or a file.</p>
+            )}
+            {peeks.map(file => (
+              <PeekCard
+                key={file}
+                review={review}
+                file={file}
+                files={files}
+                navigation={navigation}
+                openInEditor={!!workspace?.openInEditor}
+                onClose={() => closePeek(file)}
+                act={act}
+              />
+            ))}
+          </div>
         </main>
       </div>
     </div>

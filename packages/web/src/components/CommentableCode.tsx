@@ -1,0 +1,86 @@
+import { anchorLabel, type DiffHunk, type LineRange, type Review } from '@review-assistant/core'
+import type { Extension } from '@codemirror/state'
+import type { EditorView } from '@codemirror/view'
+import { useState } from 'react'
+import { api } from '../api.ts'
+import { CodeView, type CodeBlock } from './CodeView.tsx'
+import { Composer, ThreadView } from './ThreadView.tsx'
+
+type Props = {
+  review: Review
+  file: string
+  /** File text at HEAD. */
+  text: string
+  hunks: readonly DiffHunk[]
+  /** Lines shown; threads anchored outside them are left to other views. The whole file without it. */
+  range?: LineRange
+  extensions?: Extension
+  onView?: (view: EditorView | undefined) => void
+  className?: string
+  /** Runs a server action, then reloads the review. */
+  act: (action: () => Promise<unknown>) => void
+}
+
+const overlaps = (a: LineRange, b: LineRange) => a.start <= b.end && a.end >= b.start
+
+/** A code view where selected lines open a comment composer and threads show under the lines they are anchored on. */
+export const CommentableCode = ({ review, file, text, hunks, range, extensions, onView, className, act }: Props) => {
+  const [selection, setSelection] = useState<LineRange>()
+  const lines = text.split('\n')
+
+  const blocks: CodeBlock[] = review.threads.flatMap(thread => {
+    const { anchor } = thread
+    if ('testId' in anchor || anchor.file !== file || (range && !overlaps(anchor.range, range))) return []
+    return {
+      key: `thread-${thread.id}`,
+      line: Math.min(anchor.range.end, range?.end ?? lines.length),
+      node: (
+        <div className="px-3 font-sans">
+          <ThreadView
+            thread={thread}
+            anchor={anchorLabel(review, anchor)}
+            onReply={text => act(() => api.reply(thread.id, text))}
+            onValidate={() => act(() => api.validate(thread.id))}
+            onApplyNow={applyNow => act(() => api.setApplyNow(thread.id, applyNow))}
+            onSolve={() => act(() => api.solve(thread.id))}
+          />
+        </div>
+      ),
+    }
+  })
+  if (selection) {
+    blocks.push({
+      key: 'composer',
+      line: selection.end,
+      node: (
+        <div className="px-3 font-sans">
+          <Composer
+            rangeLabel={`${file}:${selection.start}-${selection.end}`}
+            onSubmit={comment =>
+              act(async () => {
+                const snippet = lines.slice(selection.start - 1, selection.end).join('\n')
+                await api.comment({ anchor: { file, range: selection, snippet }, ...comment })
+                setSelection(undefined)
+              })
+            }
+          />
+        </div>
+      ),
+    })
+  }
+
+  return (
+    <CodeView
+      path={file}
+      text={text}
+      hunks={hunks}
+      range={range}
+      selection={selection}
+      onSelectionChange={setSelection}
+      blocks={blocks}
+      extensions={extensions}
+      onView={onView}
+      className={className}
+    />
+  )
+}
