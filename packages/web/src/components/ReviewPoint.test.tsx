@@ -75,7 +75,7 @@ describe('ReviewPoint', () => {
 
   it('checks the point as reviewed', async () => {
     show()
-    await userEvent.click(screen.getByLabelText('Reviewed'))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Reviewed' }))
     expect(posts).toEqual([{ path: '/api/reviewed', body: { id: 'p1', reviewed: true } }])
   })
 

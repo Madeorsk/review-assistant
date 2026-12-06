@@ -99,7 +99,7 @@ describe('ReviewPage', () => {
     const card = await chunk()
     await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
 
-    await userEvent.click(screen.getByLabelText('Reviewed'))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Reviewed' }))
 
     expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true } }])
   })
@@ -112,7 +112,7 @@ describe('ReviewPage', () => {
     const view = EditorView.findFromDOM(card.querySelector('.cm-editor') as HTMLElement)!
     act(() => view.dispatch({ selection: { anchor: view.state.doc.line(2).from, head: view.state.doc.line(2).to }, userEvent: 'select' }))
 
-    await userEvent.click(screen.getByLabelText('Apply now'))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Apply now' }))
     await userEvent.type(screen.getByLabelText('Comment'), 'Why 3?')
     await userEvent.click(screen.getByRole('button', { name: 'Comment' }))
 

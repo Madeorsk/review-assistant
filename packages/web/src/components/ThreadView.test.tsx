@@ -94,7 +94,7 @@ describe('Composer', () => {
   it('submits a live comment flagged apply now', async () => {
     const onSubmit = vi.fn()
     render(<Composer rangeLabel="src/a.ts:2-3" onSubmit={onSubmit} />)
-    await userEvent.click(screen.getByLabelText('Apply now'))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Apply now' }))
     await userEvent.type(screen.getByLabelText('Comment'), 'Typo')
     await userEvent.click(screen.getByRole('button', { name: 'Comment' }))
     expect(onSubmit).toHaveBeenCalledWith({ kind: 'live', applyNow: true, text: 'Typo' })
@@ -103,7 +103,7 @@ describe('Composer', () => {
   it('submits a batched comment, never with apply now', async () => {
     const onSubmit = vi.fn()
     render(<Composer rangeLabel="src/a.ts:2-3" onSubmit={onSubmit} />)
-    await userEvent.click(screen.getByLabelText('Apply now'))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Apply now' }))
     await userEvent.click(screen.getByLabelText('Batched: fixed with the batch'))
     expect(screen.queryByLabelText('Apply now')).not.toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Comment'), 'Later')

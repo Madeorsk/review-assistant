@@ -9,6 +9,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@base-ui/react": "1.9.0",
     "@codemirror/lang-javascript": "6.2.5",
     "@codemirror/language": "6.13.1",
     "@codemirror/lsp-client": "6.3.1",
@@ -25,7 +26,6 @@
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
     "lucide-react": "1.88.0",
-    "radix-ui": "1.8.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "shadcn": "4.24.1",
