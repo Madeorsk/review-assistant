@@ -1,0 +1,158 @@
+import { parseDiff, type LineRange } from '@review-assistant/core'
+import { EditorView } from '@codemirror/view'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { describe, expect, it } from 'vitest'
+import { diffMarks } from './code-extensions.ts'
+import { CodeSettings } from './CodeSettings.tsx'
+import { CodeView, type CodeBlock } from './CodeView.tsx'
+
+const text = Array.from({ length: 12 }, (_, index) => `const v${index + 1} = ${index + 1}`).join('\n')
+
+const [file] = parseDiff(
+  [
+    'diff --git a/a.ts b/a.ts',
+    '--- a/a.ts',
+    '+++ b/a.ts',
+    '@@ -4,4 +4,4 @@',
+    ' const v4 = 4',
+    '-const old5 = 5',
+    '+const v5 = 5',
+    ' const v6 = 6',
+    ' const v7 = 7',
+    '',
+  ].join('\n'),
+)
+
+const Harness = ({ range, blocks = () => [] }: { range?: LineRange; blocks?: (selection: LineRange | undefined) => CodeBlock[] }) => {
+  const [selection, setSelection] = useState<LineRange>()
+  return (
+    <>
+      <output aria-label="selection">{selection ? `${selection.start}-${selection.end}` : 'none'}</output>
+      <button type="button" onClick={() => setSelection(undefined)}>
+        Clear
+      </button>
+      <CodeView path="a.ts" text={text} hunks={file.hunks} range={range} selection={selection} onSelectionChange={setSelection} blocks={blocks(selection)} />
+    </>
+  )
+}
+
+const lineTexts = () => [...document.querySelectorAll('.cm-line')].map(line => line.textContent)
+const editor = () => EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement)!
+
+describe('CodeView', () => {
+  it('shows the range only, the other lines behind bars counting them', () => {
+    render(<Harness range={{ start: 4, end: 6 }} />)
+    expect(lineTexts()).toEqual(['const v4 = 4', 'const v5 = 5', 'const v6 = 6'])
+    expect(screen.getByRole('button', { name: '··· 3 hidden lines' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '··· 6 hidden lines' })).toBeInTheDocument()
+  })
+
+  it('shows hidden lines when their bar is pressed', () => {
+    render(<Harness range={{ start: 4, end: 6 }} />)
+    fireEvent.mouseDown(screen.getByRole('button', { name: '··· 3 hidden lines' }))
+    expect(lineTexts().slice(0, 4)).toEqual(['const v1 = 1', 'const v2 = 2', 'const v3 = 3', 'const v4 = 4'])
+    expect(screen.queryByRole('button', { name: '··· 3 hidden lines' })).not.toBeInTheDocument()
+  })
+
+  it('shows the whole file without a range', () => {
+    render(<Harness />)
+    expect(lineTexts()).toHaveLength(12)
+    expect(screen.queryByRole('button', { name: /hidden line/ })).not.toBeInTheDocument()
+  })
+
+  it("marks git's added lines and draws removed lines with their base line numbers", () => {
+    render(<Harness range={{ start: 4, end: 6 }} />)
+    expect([...document.querySelectorAll('.cm-added-line')].map(line => line.textContent)).toEqual(['const v5 = 5'])
+    const removed = screen.getByLabelText('Removed lines')
+    expect(removed).toHaveTextContent('5const old5 = 5')
+    expect(removed.nextElementSibling).toHaveTextContent('const v5 = 5')
+  })
+
+  it('reports the lines the user selects, and clears the selection when told to', async () => {
+    render(<Harness />)
+    const view = editor()
+    act(() => view.dispatch({ selection: { anchor: view.state.doc.line(2).from + 3, head: view.state.doc.line(4).from + 1 }, userEvent: 'select' }))
+    expect(screen.getByLabelText('selection')).toHaveTextContent('2-4')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(view.state.selection.main.empty).toBe(true)
+    expect(screen.getByLabelText('selection')).toHaveTextContent('none')
+  })
+
+  it('reports no lines for a collapsed cursor', () => {
+    render(<Harness />)
+    const view = editor()
+    act(() => view.dispatch({ selection: { anchor: view.state.doc.line(3).from }, userEvent: 'select' }))
+    expect(screen.getByLabelText('selection')).toHaveTextContent('none')
+  })
+
+  it('draws blocks under their lines', () => {
+    render(<Harness blocks={() => [{ key: 'thread-1', line: 5, node: <p>Why 5?</p> }]} />)
+    const block = screen.getByText('Why 5?')
+    const line = [...document.querySelectorAll('.cm-line')].find(element => element.textContent === 'const v5 = 5')!
+    expect(line.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const next = [...document.querySelectorAll('.cm-line')].find(element => element.textContent === 'const v6 = 6')!
+    expect(block.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('moves a block when its line changes, e.g. a composer under the selection', () => {
+    render(<Harness blocks={selection => (selection ? [{ key: 'composer', line: selection.end, node: <textarea aria-label="Comment" /> }] : [])} />)
+    const view = editor()
+    act(() => view.dispatch({ selection: { anchor: view.state.doc.line(1).from, head: view.state.doc.line(2).to }, userEvent: 'select' }))
+    const line2 = [...document.querySelectorAll('.cm-line')].find(element => element.textContent === 'const v2 = 2')!
+    expect(line2.nextElementSibling).toContainElement(screen.getByLabelText('Comment'))
+  })
+})
+
+describe('CodeSettings', () => {
+  it('changes the code size of every code view, within bounds', async () => {
+    render(
+      <>
+        <CodeSettings />
+        <Harness />
+      </>,
+    )
+    const group = screen.getByRole('group', { name: 'Code size' })
+    const before = within(group).getByText(/px$/).textContent
+    await userEvent.click(screen.getByRole('button', { name: 'Bigger code' }))
+    const after = within(group).getByText(/px$/).textContent
+    expect(Number.parseInt(after!)).toBe(Number.parseInt(before!) + 1)
+    expect(screen.getByRole('region', { name: 'a.ts' }).parentElement).toHaveStyle({ '--code-size': after })
+  })
+
+  it('remembers the chosen theme in this browser', async () => {
+    render(<CodeSettings />)
+    await userEvent.selectOptions(screen.getByRole('combobox'), 'Dracula')
+    expect(JSON.parse(localStorage.getItem('review-assistant.code-settings')!).theme).toBe('Dracula')
+  })
+})
+
+describe('diffMarks', () => {
+  const marks = (lines: string[]) => diffMarks(parseDiff(['diff --git a/x b/x', '--- a/x', '+++ b/x', ...lines, ''].join('\n'))[0].hunks)
+
+  it('places removed lines before the next head line', () => {
+    expect(marks(['@@ -1,3 +1,2 @@', ' a', '-b', ' c'])).toEqual({ added: [], deleted: [{ before: 2, lines: [{ oldLine: 2, text: 'b' }] }] })
+  })
+
+  it('places removed lines ending a hunk after the last head line', () => {
+    expect(marks(['@@ -1,2 +1,1 @@', ' a', '-b'])).toEqual({ added: [], deleted: [{ after: 1, lines: [{ oldLine: 2, text: 'b' }] }] })
+  })
+
+  it('places a file emptied of all lines before the first line', () => {
+    expect(marks(['@@ -1,2 +0,0 @@', '-a', '-b']).deleted).toEqual([
+      {
+        before: 1,
+        lines: [
+          { oldLine: 1, text: 'a' },
+          { oldLine: 2, text: 'b' },
+        ],
+      },
+    ])
+  })
+
+  it('lists added head lines', () => {
+    expect(marks(['@@ -1,1 +1,3 @@', ' a', '+b', '+c']).added).toEqual([2, 3])
+  })
+})
