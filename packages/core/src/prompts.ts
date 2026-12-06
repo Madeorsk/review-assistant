@@ -1,9 +1,12 @@
-import type { Batch, Thread } from './review.ts'
+import type { Anchor, Batch, Thread } from './review.ts'
+
+const describeAnchor = (anchor: Anchor) =>
+  'testId' in anchor ? `challenged test ${anchor.testId}` : `${anchor.file}:${anchor.range.start}-${anchor.range.end}`
 
 const describeThread = (thread: Thread) => {
   const last = thread.messages.at(-1)
   const flags = [thread.kind, thread.status, thread.applyNow && 'apply now'].filter(Boolean).join(', ')
-  return `- ${thread.id} (${flags}) on ${thread.anchor.file}:${thread.anchor.range.start}-${thread.anchor.range.end}${last ? `, last ${last.author}: "${last.text}"` : ''}`
+  return `- ${thread.id} (${flags}) on ${describeAnchor(thread.anchor)}${last ? `, last ${last.author}: "${last.text}"` : ''}`
 }
 
 /** Instructions for the agent to build the review of the checked-out branch. */
@@ -20,7 +23,7 @@ export const reviewStartPrompt = (base?: string) =>
     '   Title as written in the test. Summary of what it pins: 10 words max, only when the title is not enough.',
     '   Call set_tests with all of them.',
     '5. Call set_non_critical_files with the changed files covered by no review point.',
-    '6. If the review already had points or tests, keep what is still accurate: identical entries keep their reviewed check.',
+    '6. If the review already had points or tests, keep what is still accurate: identical points keep their check, identical tests their verdict.',
     '7. End with one line: counts of review points, tests and non-critical files.',
   ].join('\n')
 
@@ -30,6 +33,7 @@ export const wakeUpPrompt = (queue: { awaiting: Thread[]; readyToFix: Thread[] }
     'Review threads need you. Call list_agent_queue for full details, then handle each thread:',
     '',
     '- Read the thread and the code it anchors. Answer or ask with reply_thread, or propose a fix with propose_fix.',
+    '- A thread on a challenged test questions the test itself: read it with read_review, then answer or propose a better test.',
     '- Never change code for a batched thread: it is fixed when the user submits its batch.',
     '- A live thread that is validated, or flagged apply now: apply the fix, commit it alone, then update_review_points and update_tests for what moved, then solve_thread naming the commit.',
     '- A trivial live fix (typo, rename, one obvious line): you may apply and commit it without validation, then auto_apply_thread.',

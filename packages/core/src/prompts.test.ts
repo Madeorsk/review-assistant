@@ -38,6 +38,12 @@ describe('agent prompts', () => {
     expect(prompt).toMatch(/Ready to fix:\n- f1 \(live, open, apply now\)/)
   })
 
+  it('name the test a challenge thread is on', () => {
+    const prompt = wakeUpPrompt({ awaiting: [aThread({ id: 'c1', anchor: { testId: 'test-1' } })], readyToFix: [] })
+    expect(prompt).toContain('- c1 (live, open) on challenged test test-1')
+    expect(prompt).toContain('challenged test questions the test itself')
+  })
+
   it('require a commit per live fix and one per batch', () => {
     expect(wakeUpPrompt({ awaiting: [], readyToFix: [] })).toContain('commit it alone')
     const batch = batchFixPrompt({ id: 'b1', threadIds: ['t1', 't2'], submittedAt: '2026-11-28T10:00:00.000Z', threads: [aThread({ id: 't1' }), aThread({ id: 't2' })] })

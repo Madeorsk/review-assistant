@@ -83,6 +83,24 @@ describe('parseReview', () => {
     expect(failingPath(aReview({ points: [point as never] }))).toBe('points.0.title')
   })
 
+  it('accepts a thread anchored on a test', () => {
+    const thread = aThread({ anchor: { testId: 'test-1' } })
+    expect(parseReview(aReview({ threads: [thread] })).threads[0].anchor).toEqual({ testId: 'test-1' })
+  })
+
+  it('rejects an unknown test verdict', () => {
+    expect(failingPath(aReview({ tests: [aTest({ verdict: 'maybe' as 'ok' })] }))).toBe('tests.0.verdict')
+  })
+
+  it('turns the reviewed check of an older test into a verdict', () => {
+    const { verdict: _, ...test } = aTest()
+    const legacy = { ...aReview(), tests: [{ ...test, id: 'a', reviewed: true }, { ...test, id: 'b', reviewed: false }] }
+    expect(parseReview(legacy).tests.map(t => [t.id, t.verdict])).toEqual([
+      ['a', 'ok'],
+      ['b', 'none'],
+    ])
+  })
+
   it('names the root when the document is not an object', () => {
     expect(() => parseReview('nope')).toThrow('Invalid review at (root)')
   })
@@ -115,12 +133,17 @@ describe('updateReviewPoints', () => {
 })
 
 describe('updateTests', () => {
-  const review = aReview({ tests: [aTest({ id: 'a', reviewed: true }), aTest({ id: 'b', reviewed: true })] })
+  const review = aReview({ tests: [aTest({ id: 'a', verdict: 'challenged' }), aTest({ id: 'b', verdict: 'ok' })] })
 
-  it('unchecks a test whose range, title or summary changes', () => {
+  it('resets the verdict of a test whose range, title or summary changes', () => {
     for (const change of [{ range: { start: 1, end: 3 } }, { title: 'rejects tokens expiring now' }, { summary: 'Pins expiry boundary' }]) {
-      expect(updateTests(review, [{ id: 'a', ...change }]).tests.map(t => t.reviewed)).toEqual([false, true])
+      expect(updateTests(review, [{ id: 'a', ...change }]).tests.map(t => t.verdict)).toEqual(['none', 'ok'])
     }
+  })
+
+  it('keeps the verdict of a test given its current values', () => {
+    const { range, title } = aTest()
+    expect(updateTests(review, [{ id: 'a', range, title }]).tests.map(t => t.verdict)).toEqual(['challenged', 'ok'])
   })
 
   it('rejects an unknown test', () => {

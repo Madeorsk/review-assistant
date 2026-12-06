@@ -1,6 +1,7 @@
 import { read, update } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
 import {
+  anchorLabel,
   clickLine,
   focusTarget,
   initialSelection,
@@ -32,6 +33,8 @@ export async function openPane($: EngineInterface) {
 export async function refreshPane($: EngineInterface) {
   await update($, reviewRevision, revision => revision + 1)
 }
+
+const VERDICT_MARK = { none: '☐', ok: '✓', challenged: '⚑' }
 
 const count = (label: string, { done, total }: { done: number; total: number }) => `${label} ${done}/${total}`
 
@@ -104,7 +107,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
         <Text weight="bold">Tests</Text>
         {review.tests.map(test => (
           <Button key={`test:${test.id}`} plain onPress={() => setView(v => ({ ...v, focus: { kind: 'test', id: test.id }, selection: null, composer: null }))}>
-            {`${check(test.reviewed)} ${test.title} `}
+            {`${VERDICT_MARK[test.verdict]} ${test.title} `}
             <Text dimColor>{test.summary ?? ''}</Text>
           </Button>
         ))}
@@ -136,15 +139,16 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
         <Button key="back" hotkey="q" plain onPress={() => setView(v => ({ ...v, focus: null, selection: null, composer: null }))}>
           back
         </Button>
-        {focus.kind === 'file' ? null : (
-          <Button
-            key="reviewed"
-            hotkey="x"
-            onPress={() => act(() => service.user.setReviewed({ kind: focus.kind === 'point' ? 'point' : 'test', id: focus.id }, !target.reviewed))}
-          >
+        {focus.kind === 'point' ? (
+          <Button key="reviewed" hotkey="x" onPress={() => act(() => service.user.setReviewed(focus.id, !target.reviewed))}>
             {target.reviewed ? '☑ Reviewed' : '☐ Reviewed'}
           </Button>
-        )}
+        ) : null}
+        {focus.kind === 'test' ? (
+          <Button key="verdict-ok" hotkey="o" onPress={() => act(() => service.user.setVerdict(focus.id, target.verdict === 'ok' ? 'none' : 'ok'))}>
+            {target.verdict === 'ok' ? '✓ OK' : '☐ OK'}
+          </Button>
+        ) : null}
         {range ? (
           <Button key="comment" hotkey="c" onPress={() => setView(v => ({ ...v, composer: v.composer ?? { kind: 'live', applyNow: false } }))}>
             Comment
@@ -187,6 +191,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
       {threadsFor(review, target).map(thread =>
         threadView(ui, {
           thread,
+          anchor: anchorLabel(review, thread.anchor),
           onReply: text => act(() => service.user.reply(thread.id, text)),
           onValidate: () => act(() => service.user.validate(thread.id)),
           onApplyNow: applyNow => act(() => service.user.setApplyNow(thread.id, applyNow)),

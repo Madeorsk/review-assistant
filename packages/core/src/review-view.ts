@@ -1,19 +1,19 @@
 import { batchableThreads } from './batch.ts'
 import { hunkLines, hunksOverlapping, type CodeLine, type DiffFile } from './diff.ts'
-import type { Chunk, LineRange, Review } from './review.ts'
+import type { Anchor, Chunk, LineRange, Review } from './review.ts'
 
 /** The entry a review UI shows in detail. `chunk` picks a point's chunk, the first by default. */
 export type ReviewFocus = { kind: 'point' | 'test' | 'file'; id: string; chunk?: number }
 
-/** What a review UI shows in detail: a file, optionally narrowed to a range. */
-export type FocusTarget = { file: string; range?: LineRange; title: string; reviewed?: boolean }
+/** What a review UI shows in detail: a file, optionally narrowed to a range. `testId` is set on a test, `reviewed` on a point. */
+export type FocusTarget = { file: string; range?: LineRange; title: string; reviewed?: boolean; testId?: string; verdict?: Review['tests'][number]['verdict'] }
 
 const CONTEXT_LINES = 3
 
-/** Reviewed counts of review points and tests. */
+/** Reviewed counts of review points, tests with a verdict, and batchable threads. */
 export const progress = (review: Review) => ({
   points: { done: review.points.filter(point => point.reviewed).length, total: review.points.length },
-  tests: { done: review.tests.filter(test => test.reviewed).length, total: review.tests.length },
+  tests: { done: review.tests.filter(test => test.verdict !== 'none').length, total: review.tests.length },
   batchable: batchableThreads(review).length,
 })
 
@@ -45,7 +45,9 @@ export const focusTarget = (review: Review, focus: ReviewFocus | null): FocusTar
   }
   if (focus.kind === 'test') {
     const test = review.tests.find(candidate => candidate.id === focus.id)
-    return test && { file: test.file, range: test.range, title: test.summary ? `${test.title} · ${test.summary}` : test.title, reviewed: test.reviewed }
+    return (
+      test && { file: test.file, range: test.range, title: test.summary ? `${test.title} · ${test.summary}` : test.title, testId: test.id, verdict: test.verdict }
+    )
   }
   return review.nonCriticalFiles.includes(focus.id) ? { file: focus.id, title: focus.id } : undefined
 }
@@ -65,13 +67,18 @@ export const linesFor = (files: readonly DiffFile[], target: FocusTarget, fileTe
   return all.slice(start - 1, end).map((text, index) => ({ kind: 'context', text, line: start + index }))
 }
 
-/** Threads anchored in the target's file and meeting its range. */
+/** Threads anchored in the target's file and meeting its range, plus, for a test, the threads challenging it. */
 export const threadsFor = (review: Review, target: FocusTarget) =>
-  review.threads.filter(
-    thread =>
-      thread.anchor.file === target.file &&
-      (!target.range || (thread.anchor.range.start <= target.range.end && thread.anchor.range.end >= target.range.start)),
-  )
+  review.threads.filter(({ anchor }) => {
+    if ('testId' in anchor) return anchor.testId === target.testId
+    return anchor.file === target.file && (!target.range || (anchor.range.start <= target.range.end && anchor.range.end >= target.range.start))
+  })
+
+/** Short label of a thread's anchor: `file:start-end`, or `test: <title>` for a challenged test. */
+export const anchorLabel = (review: Review, anchor: Anchor) => {
+  if (!('testId' in anchor)) return `${anchor.file}:${anchor.range.start}-${anchor.range.end}`
+  return `test: ${review.tests.find(test => test.id === anchor.testId)?.title ?? anchor.testId}`
+}
 
 /** Text of the lines inside `range`, for a thread's snippet. */
 export const snippetOf = (lines: readonly CodeLine[], range: LineRange) =>

@@ -19,11 +19,11 @@ const aThread = (overrides: Partial<Thread> = {}): Thread => ({
   ...overrides,
 })
 
-const handlers = () => ({ onReply: vi.fn(), onValidate: vi.fn(), onApplyNow: vi.fn(), onSolve: vi.fn() })
+const baseProps = () => ({ anchor: 'src/a.ts:2-3', onReply: vi.fn(), onValidate: vi.fn(), onApplyNow: vi.fn(), onSolve: vi.fn() })
 
 describe('ThreadView', () => {
   it('shows its anchor, badges and messages', () => {
-    render(<ThreadView thread={aThread({ applyNow: true })} {...handlers()} />)
+    render(<ThreadView thread={aThread({ applyNow: true })} {...baseProps()} />)
     expect(screen.getByText('src/a.ts:2-3')).toBeInTheDocument()
     expect(screen.getByText('live')).toBeInTheDocument()
     expect(screen.getByText('apply now')).toBeInTheDocument()
@@ -32,7 +32,7 @@ describe('ThreadView', () => {
   })
 
   it('replies, then clears the box, ignoring blank replies', async () => {
-    const props = handlers()
+    const props = baseProps()
     render(<ThreadView thread={aThread()} {...props} />)
     await userEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(props.onReply).not.toHaveBeenCalled()
@@ -43,7 +43,7 @@ describe('ThreadView', () => {
   })
 
   it('validates a proposal, only while proposed', async () => {
-    const props = handlers()
+    const props = baseProps()
     const { rerender } = render(<ThreadView thread={aThread()} {...props} />)
     await userEvent.click(screen.getByRole('button', { name: 'Validate proposal' }))
     expect(props.onValidate).toHaveBeenCalled()
@@ -52,7 +52,7 @@ describe('ThreadView', () => {
   })
 
   it('toggles apply now on live threads only', async () => {
-    const props = handlers()
+    const props = baseProps()
     const { rerender } = render(<ThreadView thread={aThread()} {...props} />)
     await userEvent.click(screen.getByRole('button', { name: 'Apply now' }))
     expect(props.onApplyNow).toHaveBeenCalledWith(true)
@@ -61,18 +61,24 @@ describe('ThreadView', () => {
   })
 
   it('resolves', async () => {
-    const props = handlers()
+    const props = baseProps()
     render(<ThreadView thread={aThread()} {...props} />)
     await userEvent.click(screen.getByRole('button', { name: 'Resolve' }))
     expect(props.onSolve).toHaveBeenCalled()
   })
 
   it('shows a solved thread read-only, with its original snippet', () => {
-    render(<ThreadView thread={aThread({ status: 'solved', autoApplied: true })} {...handlers()} />)
+    render(<ThreadView thread={aThread({ status: 'solved', autoApplied: true })} {...baseProps()} />)
     expect(screen.getByText('const b = 3')).toBeInTheDocument()
     expect(screen.getByText('auto-applied')).toBeInTheDocument()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Reply')).not.toBeInTheDocument()
+  })
+
+  it('shows a solved test challenge with its label and no snippet', () => {
+    render(<ThreadView thread={aThread({ status: 'solved', anchor: { testId: 'x1' } })} {...baseProps()} anchor="test: b is 3" />)
+    expect(screen.getByRole('article', { name: 'Thread on test: b is 3' })).toBeInTheDocument()
+    expect(screen.queryByText('const b = 3')).not.toBeInTheDocument()
   })
 })
 

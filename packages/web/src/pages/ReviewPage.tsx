@@ -1,4 +1,5 @@
 import {
+  anchorLabel,
   focusTarget,
   linesFor,
   progress,
@@ -16,6 +17,8 @@ import { api, useReview } from '../api.ts'
 import { DiffView } from '../components/DiffView.tsx'
 import { Composer, ThreadView } from '../components/ThreadView.tsx'
 import './ReviewPage.css'
+
+const VERDICT_MARK = { none: '☐', ok: '✓', challenged: '⚑' }
 
 const sameFocus = (a: ReviewFocus | null, b: ReviewFocus) => a?.kind === b.kind && a.id === b.id && a.chunk === b.chunk
 
@@ -47,16 +50,19 @@ const Detail = ({ review, files, focus, act }: { review: Review; files: DiffFile
 
   const lines = linesFor(files, target, fileText)
   const range = selection && selectedRange(selection)
-  const reviewKind = focus.kind === 'point' ? 'point' : focus.kind === 'test' ? 'test' : undefined
 
   return (
     <section className="detail">
       <header className="detail-header">
         <h2>{target.title}</h2>
-        {reviewKind ? (
+        {focus.kind === 'point' ? (
           <label className="reviewed">
-            <input type="checkbox" checked={!!target.reviewed} onChange={event => act(() => api.setReviewed(reviewKind, focus.id, event.target.checked))} />{' '}
-            Reviewed
+            <input type="checkbox" checked={!!target.reviewed} onChange={event => act(() => api.setReviewed(focus.id, event.target.checked))} /> Reviewed
+          </label>
+        ) : null}
+        {focus.kind === 'test' ? (
+          <label className="reviewed">
+            <input type="checkbox" checked={target.verdict === 'ok'} onChange={event => act(() => api.setVerdict(focus.id, event.target.checked ? 'ok' : 'none'))} /> OK
           </label>
         ) : null}
       </header>
@@ -87,6 +93,7 @@ const Detail = ({ review, files, focus, act }: { review: Review; files: DiffFile
         <ThreadView
           key={thread.id}
           thread={thread}
+          anchor={anchorLabel(review, thread.anchor)}
           onReply={text => act(() => api.reply(thread.id, text))}
           onValidate={() => act(() => api.validate(thread.id))}
           onApplyNow={applyNow => act(() => api.setApplyNow(thread.id, applyNow))}
@@ -167,7 +174,7 @@ export const ReviewPage = () => {
               entry(
                 { kind: 'test', id: test.id },
                 <>
-                  <span>{`${test.reviewed ? '☑' : '☐'} ${test.title}`}</span>
+                  <span>{`${VERDICT_MARK[test.verdict]} ${test.title}`}</span>
                   {test.summary ? <span className="muted">{test.summary}</span> : null}
                 </>,
               ),

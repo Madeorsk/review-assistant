@@ -41,14 +41,20 @@ export const TestEntrySchema = z.object({
       message: `summary must be ${SUMMARY_MAX_WORDS} words or fewer`,
     })
     .optional(),
-  reviewed: z.boolean(),
+  verdict: z.enum(['none', 'ok', 'challenged']),
 })
 
-export const AnchorSchema = z.object({
+/** A thread anchored on a head-side line range of any file. */
+export const LineAnchorSchema = z.object({
   file: z.string().min(1),
   range: LineRangeSchema,
   snippet: z.string(),
 })
+
+/** A thread anchored on a test of the review, opened by challenging it. */
+export const TestAnchorSchema = z.object({ testId: z.string().min(1) })
+
+export const AnchorSchema = z.union([LineAnchorSchema, TestAnchorSchema])
 
 export const MessageSchema = z.object({
   id: z.string().min(1),
@@ -90,7 +96,10 @@ export type LineRange = z.infer<typeof LineRangeSchema>
 export type Chunk = z.infer<typeof ChunkSchema>
 export type ReviewPoint = z.infer<typeof ReviewPointSchema>
 export type TestEntry = z.infer<typeof TestEntrySchema>
+export type LineAnchor = z.infer<typeof LineAnchorSchema>
+export type TestAnchor = z.infer<typeof TestAnchorSchema>
 export type Anchor = z.infer<typeof AnchorSchema>
+export type Verdict = TestEntry['verdict']
 export type Message = z.infer<typeof MessageSchema>
 export type Thread = z.infer<typeof ThreadSchema>
 export type Batch = z.infer<typeof BatchSchema>
@@ -109,9 +118,26 @@ export class InvalidReviewError extends Error {
 
 type LegacyPart = { id: string; file: string; range: LineRange; symbol?: string; rank: number; reason: string; reviewed: boolean }
 
-/** Turns each critical part of an older review document into a one-chunk point. Other values pass through. */
-const migrate = (input: unknown) => {
-  if (typeof input !== 'object' || input === null || !('criticalParts' in input) || 'points' in input) return input
+type LegacyTest = { reviewed?: boolean; verdict?: unknown }
+
+/** Gives each test of an older document a verdict: `ok` when it was reviewed, `none` otherwise. */
+const migrateTests = (input: object) => {
+  if (!('tests' in input) || !Array.isArray(input.tests)) return input
+  return {
+    ...input,
+    tests: (input.tests as LegacyTest[]).map(test => {
+      if (typeof test !== 'object' || test === null || 'verdict' in test || !('reviewed' in test)) return test
+      const { reviewed, ...rest } = test
+      return { ...rest, verdict: reviewed ? 'ok' : 'none' }
+    }),
+  }
+}
+
+/** Turns each critical part of an older review document into a one-chunk point, and test checks into verdicts. Other values pass through. */
+const migrate = (document: unknown) => {
+  if (typeof document !== 'object' || document === null) return document
+  const input = migrateTests(document)
+  if (!('criticalParts' in input) || 'points' in input) return input
   const { criticalParts, ...rest } = input as { criticalParts: unknown }
   if (!Array.isArray(criticalParts)) return input
   return {
@@ -128,7 +154,8 @@ const migrate = (input: unknown) => {
 }
 
 /**
- * Validates an unknown value as a review document. An older document with critical parts gets one point per part.
+ * Validates an unknown value as a review document. An older document with critical parts gets one point per part,
+ * and its tests get a verdict: `ok` when checked as reviewed.
  * Throws `InvalidReviewError` naming the first failing path.
  */
 export const parseReview = (input: unknown) => {
@@ -154,11 +181,12 @@ const sameRange = (a: LineRange, b: LineRange) => a.start === b.start && a.end =
 export const sameChunks = (a: readonly Chunk[], b: readonly Chunk[]) =>
   a.length === b.length && a.every((chunk, index) => chunk.file === b[index].file && sameRange(chunk.range, b[index].range) && chunk.note === b[index].note)
 
-const applyChanges = <Entry extends { id: string; reviewed: boolean }, Change extends { id: string }>(
+const applyChanges = <Entry extends { id: string }, Change extends { id: string }>(
   kind: UnknownEntryError['kind'],
   entries: Entry[],
   changes: Change[],
   isTouched: (entry: Entry, change: Change) => boolean,
+  reset: (entry: Entry) => Entry,
 ) => {
   const byId = new Map(changes.map(change => [change.id, change]))
   for (const id of byId.keys()) {
@@ -168,7 +196,8 @@ const applyChanges = <Entry extends { id: string; reviewed: boolean }, Change ex
     const change = byId.get(entry.id)
     if (!change) return entry
     const defined = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined))
-    return { ...entry, ...defined, reviewed: entry.reviewed && !isTouched(entry, change) }
+    const changed = { ...entry, ...defined }
+    return isTouched(entry, change) ? reset(changed) : changed
   })
 }
 
@@ -178,11 +207,17 @@ const applyChanges = <Entry extends { id: string; reviewed: boolean }, Change ex
  */
 export const updateReviewPoints = (review: Review, changes: { id: string; title?: string; explanation?: string; chunks?: Chunk[] }[]) => ({
   ...review,
-  points: applyChanges('review point', review.points, changes, (point, change) => change.chunks !== undefined && !sameChunks(point.chunks, change.chunks)),
+  points: applyChanges(
+    'review point',
+    review.points,
+    changes,
+    (point, change) => change.chunks !== undefined && !sameChunks(point.chunks, change.chunks),
+    point => ({ ...point, reviewed: false }),
+  ),
 })
 
 /**
- * Updates tests after a fix. A test whose range, title or summary changes loses its "reviewed" check.
+ * Updates tests after a fix. A test whose range, title or summary changes gets its verdict reset to `none`.
  * Throws `UnknownEntryError` on an unknown id, leaving the review unchanged.
  */
 export const updateTests = (review: Review, changes: { id: string; range?: LineRange; title?: string; summary?: string }[]) => ({
@@ -195,5 +230,6 @@ export const updateTests = (review: Review, changes: { id: string; range?: LineR
       (change.range !== undefined && !sameRange(test.range, change.range)) ||
       (change.title !== undefined && change.title !== test.title) ||
       (change.summary !== undefined && change.summary !== test.summary),
+    test => ({ ...test, verdict: 'none' as const }),
   ),
 })

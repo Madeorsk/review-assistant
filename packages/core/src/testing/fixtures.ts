@@ -15,7 +15,7 @@ export const aTest = (overrides: Partial<TestEntry> = {}) => ({
   file: 'src/auth.test.ts',
   range: { start: 5, end: 12 },
   title: 'rejects expired tokens',
-  reviewed: false,
+  verdict: 'none',
   ...overrides,
 } satisfies TestEntry)
 

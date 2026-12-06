@@ -22,19 +22,62 @@ describe('review service user actions', () => {
     await expect(service.user.comment({ anchor, kind: 'batched', applyNow: true, text: 'x' })).rejects.toBeInstanceOf(ThreadTransitionError)
   })
 
-  it('toggles the reviewed check of a test', async () => {
-    const { service } = setupService()
-    await service.start()
-    await service.setTests([{ file: 'b.test.ts', range: { start: 1, end: 1 }, title: 'works' }])
-    const [{ id }] = (await service.read())!.tests
-    await service.user.setReviewed({ kind: 'test', id }, true)
-    expect((await service.read())!.tests[0].reviewed).toBe(true)
+  const withTest = async () => {
+    const setup = setupService()
+    await setup.service.start()
+    await setup.service.setTests([{ file: 'b.test.ts', range: { start: 1, end: 1 }, title: 'works' }])
+    const [{ id }] = (await setup.service.read())!.tests
+    return { ...setup, testId: id }
+  }
+
+  it('sets a test verdict to OK and back to none', async () => {
+    const { service, testId } = await withTest()
+    await service.user.setVerdict(testId, 'ok')
+    expect((await service.read())!.tests[0].verdict).toBe('ok')
+    await service.user.setVerdict(testId, 'none')
+    expect((await service.read())!.tests[0].verdict).toBe('none')
   })
 
-  it('refuses to check an unknown entry', async () => {
+  it('challenges a test: its verdict becomes challenged and a thread opens on it', async () => {
+    const { service, testId } = await withTest()
+    const { threadId, review } = await service.user.challenge(testId, { kind: 'live', text: 'This never fails.' })
+    expect(review.tests[0].verdict).toBe('challenged')
+    expect(review.threads).toEqual([
+      expect.objectContaining({ id: threadId, anchor: { testId }, kind: 'live', status: 'open', messages: [expect.objectContaining({ text: 'This never fails.' })] }),
+    ])
+  })
+
+  it('challenges a test in a batched thread', async () => {
+    const { service, testId } = await withTest()
+    const { review } = await service.user.challenge(testId, { kind: 'batched', text: 'later' })
+    expect(review.threads[0]).toMatchObject({ anchor: { testId }, kind: 'batched' })
+  })
+
+  it('refuses to challenge, judge or comment an unknown test, leaving the review unchanged', async () => {
+    const { service } = await withTest()
+    await expect(service.user.challenge('nope', { kind: 'live', text: 'x' })).rejects.toBeInstanceOf(UnknownEntryError)
+    await expect(service.user.setVerdict('nope', 'ok')).rejects.toBeInstanceOf(UnknownEntryError)
+    await expect(service.user.comment({ anchor: { testId: 'nope' }, kind: 'live', text: 'x' })).rejects.toBeInstanceOf(UnknownEntryError)
+    expect((await service.read())!.threads).toEqual([])
+  })
+
+  it('keeps the verdict of a test set again unchanged, and resets a changed one', async () => {
+    const { service, testId } = await withTest()
+    await service.user.setVerdict(testId, 'ok')
+    await service.setTests([
+      { file: 'b.test.ts', range: { start: 1, end: 1 }, title: 'works' },
+      { file: 'b.test.ts', range: { start: 3, end: 4 }, title: 'works too' },
+    ])
+    expect((await service.read())!.tests.map(t => [t.id === testId, t.verdict])).toEqual([
+      [true, 'ok'],
+      [false, 'none'],
+    ])
+  })
+
+  it('refuses to check an unknown point', async () => {
     const { service } = setupService()
     await service.start()
-    await expect(service.user.setReviewed({ kind: 'point', id: 'nope' }, true)).rejects.toBeInstanceOf(UnknownEntryError)
+    await expect(service.user.setReviewed('nope', true)).rejects.toBeInstanceOf(UnknownEntryError)
   })
 
   it('submits a batch of validated batched threads', async () => {

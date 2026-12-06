@@ -1,6 +1,6 @@
 import { submitBatch, pendingBatches } from './batch.ts'
 import type { GitReader } from './git.ts'
-import { sameChunks, UnknownEntryError, updateReviewPoints, updateTests, type Anchor, type LineRange, type Review, type ReviewPoint, type TestEntry, type Thread } from './review.ts'
+import { sameChunks, UnknownEntryError, updateReviewPoints, updateTests, type Anchor, type LineRange, type Review, type ReviewPoint, type TestEntry, type Thread, type Verdict } from './review.ts'
 import { ReviewNotFoundError, type ReviewStore } from './store.ts'
 import * as threads from './thread.ts'
 
@@ -14,7 +14,7 @@ export type ServiceDeps = {
 }
 
 type PointInput = Omit<ReviewPoint, 'id' | 'reviewed'>
-type TestInput = Omit<TestEntry, 'id' | 'reviewed'>
+type TestInput = Omit<TestEntry, 'id' | 'verdict'>
 
 const sameRange = (a: LineRange, b: LineRange) => a.start === b.start && a.end === b.end
 
@@ -61,7 +61,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
       }),
     }))
 
-  /** Replaces the tests. A test identical in file, range, title and summary to an existing one keeps its id and check. */
+  /** Replaces the tests. A test identical in file, range, title and summary to an existing one keeps its id and verdict. */
   const setTests = (tests: TestInput[]) =>
     update(review => ({
       ...review,
@@ -69,7 +69,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
         const kept = review.tests.find(
           old => old.file === test.file && sameRange(old.range, test.range) && old.title === test.title && old.summary === test.summary,
         )
-        return { ...test, id: kept?.id ?? newId(), reviewed: kept?.reviewed ?? false }
+        return { ...test, id: kept?.id ?? newId(), verdict: kept?.verdict ?? 'none' }
       }),
     }))
 
@@ -113,27 +113,52 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     updateTests: (changes: Parameters<typeof updateTests>[1]) => update(review => updateTests(review, changes)),
   }
 
+  const findTest = (review: Review, testId: string) => {
+    if (!review.tests.some(test => test.id === testId)) throw new UnknownEntryError('test', testId)
+  }
+
+  const withVerdict = (review: Review, testId: string, verdict: Verdict) => ({
+    ...review,
+    tests: review.tests.map(test => (test.id === testId ? { ...test, verdict } : test)),
+  })
+
+  type CommentInput = { kind: Thread['kind']; applyNow?: boolean; text: string }
+
+  const openOn = async (anchor: Anchor, input: CommentInput, change: (review: Review) => Review = review => review) => {
+    const id = newId()
+    const review = await update(review => {
+      const thread = threads.openThread({ id, anchor, kind: input.kind, applyNow: input.applyNow, message: message(input.text) })
+      return { ...change(review), threads: [...review.threads, thread] }
+    })
+    return { review, threadId: id }
+  }
+
   const user = {
-    /** Opens a thread on a line range. Returns the review and the new thread id. */
-    comment: async (input: { anchor: Anchor; kind: Thread['kind']; applyNow?: boolean; text: string }) => {
-      const id = newId()
-      const review = await update(review => ({
-        ...review,
-        threads: [...review.threads, threads.openThread({ id, anchor: input.anchor, kind: input.kind, applyNow: input.applyNow, message: message(input.text) })],
-      }))
-      return { review, threadId: id }
-    },
+    /** Opens a thread on a line range, or on a test. Returns the review and the new thread id. */
+    comment: (input: CommentInput & { anchor: Anchor }) =>
+      openOn(input.anchor, input, review => ('testId' in input.anchor ? (findTest(review, input.anchor.testId), review) : review)),
+    /** Marks a test challenged and opens a thread on it. Returns the review and the new thread id. */
+    challenge: (testId: string, input: CommentInput) =>
+      openOn({ testId }, input, review => {
+        findTest(review, testId)
+        return withVerdict(review, testId, 'challenged')
+      }),
+    /** Sets a test's verdict to `ok`, or back to `none`. */
+    setVerdict: (testId: string, verdict: Exclude<Verdict, 'challenged'>) =>
+      update(review => {
+        findTest(review, testId)
+        return withVerdict(review, testId, verdict)
+      }),
     reply: (threadId: string, text: string) => onThread(threadId, thread => threads.addUserMessage(thread, message(text))),
     validate: (threadId: string) => onThread(threadId, threads.validate),
     setApplyNow: (threadId: string, applyNow: boolean) => onThread(threadId, thread => threads.setApplyNow(thread, applyNow)),
     solve: (threadId: string, text?: string) =>
       onThread(threadId, thread => threads.solve(thread, text ? { ...message(text), author: 'user' } : undefined)),
-    setReviewed: (target: { kind: 'point' | 'test'; id: string }, reviewed: boolean) =>
+    /** Checks or unchecks a review point as reviewed. */
+    setReviewed: (pointId: string, reviewed: boolean) =>
       update(review => {
-        const list = target.kind === 'point' ? review.points : review.tests
-        if (!list.some(entry => entry.id === target.id)) throw new UnknownEntryError(target.kind === 'point' ? 'review point' : 'test', target.id)
-        const mark = <Entry extends { id: string }>(entries: Entry[]) => entries.map(entry => (entry.id === target.id ? { ...entry, reviewed } : entry))
-        return target.kind === 'point' ? { ...review, points: mark(review.points) } : { ...review, tests: mark(review.tests) }
+        if (!review.points.some(point => point.id === pointId)) throw new UnknownEntryError('review point', pointId)
+        return { ...review, points: review.points.map(point => (point.id === pointId ? { ...point, reviewed } : point)) }
       }),
     /** Submits every validated batched thread as one batch. Returns the review and the batch. */
     submitBatch: async () => {

@@ -30,7 +30,9 @@ const CommentBody = z.object({ anchor: AnchorSchema, kind: z.enum(['live', 'batc
 const TextBody = z.object({ text: z.string().min(1) })
 const OptionalTextBody = z.object({ text: z.string().min(1).optional() })
 const ApplyNowBody = z.object({ applyNow: z.boolean() })
-const ReviewedBody = z.object({ kind: z.enum(['point', 'test']), id: z.string().min(1), reviewed: z.boolean() })
+const ReviewedBody = z.object({ id: z.string().min(1), reviewed: z.boolean() })
+const VerdictBody = z.object({ verdict: z.enum(['none', 'ok']) })
+const ChallengeBody = z.object({ kind: z.enum(['live', 'batched']), applyNow: z.boolean().optional(), text: z.string().min(1) })
 
 const readJson = async (request: IncomingMessage) => {
   let size = 0
@@ -72,7 +74,7 @@ const send = (response: ServerResponse, status: number, body: unknown) => {
  * emitting `change` whenever the review file changes, and the built web UI from `webRoot`.
  *
  * Routes: `GET /api/review`, `GET /api/file?path=`, `GET /api/events`, `POST /api/threads`,
- * `POST /api/threads/:id/{reply,validate,apply-now,solve}`, `POST /api/reviewed`, `POST /api/batches`.
+ * `POST /api/threads/:id/{reply,validate,apply-now,solve}`, `POST /api/reviewed`, `POST /api/tests/:id/{verdict,challenge}`, `POST /api/batches`.
  * Call `close()` to stop the change polling.
  */
 export const createHttpHandler = (service: ReviewService, options: { webRoot?: string } = {}) => {
@@ -89,6 +91,7 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
   const api = async (request: IncomingMessage, response: ServerResponse, url: URL) => {
     const route = `${request.method} ${url.pathname}`
     const thread = url.pathname.match(/^\/api\/threads\/([^/]+)\/(reply|validate|apply-now|solve)$/)
+    const test = url.pathname.match(/^\/api\/tests\/([^/]+)\/(verdict|challenge)$/)
 
     if (route === 'GET /api/review') {
       const review = await service.read()
@@ -122,9 +125,19 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
       return send(response, 200, { ok: true })
     }
     if (route === 'POST /api/reviewed') {
-      const { kind, id, reviewed } = parse(ReviewedBody, await readJson(request))
-      await service.user.setReviewed({ kind, id }, reviewed)
+      const { id, reviewed } = parse(ReviewedBody, await readJson(request))
+      await service.user.setReviewed(id, reviewed)
       return send(response, 200, { ok: true })
+    }
+    if (request.method === 'POST' && test) {
+      const [, id, action] = test
+      const body = await readJson(request)
+      if (action === 'verdict') {
+        await service.user.setVerdict(id, parse(VerdictBody, body).verdict)
+        return send(response, 200, { ok: true })
+      }
+      const { threadId } = await service.user.challenge(id, parse(ChallengeBody, body))
+      return send(response, 201, { threadId })
     }
     if (route === 'POST /api/batches') {
       const { batch } = await service.user.submitBatch()

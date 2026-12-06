@@ -26,6 +26,8 @@ const MessageForm = ({ label, submitLabel, onSubmit }: { label: string; submitLa
 
 type ThreadProps = {
   thread: Thread
+  /** Label of what the thread is anchored on, e.g. `src/a.ts:2-3`. */
+  anchor: string
   onReply: (text: string) => void
   onValidate: () => void
   onApplyNow: (applyNow: boolean) => void
@@ -33,19 +35,19 @@ type ThreadProps = {
 }
 
 /** A review thread: badges, the snippet it was opened on once solved, its messages, and while not solved, its actions. */
-export const ThreadView = ({ thread, onReply, onValidate, onApplyNow, onSolve }: ThreadProps) => {
+export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, onSolve }: ThreadProps) => {
   const isSolved = thread.status === 'solved'
   return (
-    <article className={`thread${isSolved ? ' thread-solved' : ''}`} aria-label={`Thread on ${thread.anchor.file}:${thread.anchor.range.start}-${thread.anchor.range.end}`}>
+    <article className={`thread${isSolved ? ' thread-solved' : ''}`} aria-label={`Thread on ${anchor}`}>
       <header className="thread-header">
-        <span className="thread-anchor">{`${thread.anchor.file}:${thread.anchor.range.start}-${thread.anchor.range.end}`}</span>
+        <span className="thread-anchor">{anchor}</span>
         {badges(thread).map(badge => (
           <span key={badge} className="badge">
             {badge}
           </span>
         ))}
       </header>
-      {isSolved && thread.anchor.snippet ? <pre className="thread-snippet">{thread.anchor.snippet}</pre> : null}
+      {isSolved && 'snippet' in thread.anchor && thread.anchor.snippet ? <pre className="thread-snippet">{thread.anchor.snippet}</pre> : null}
       <ol className="thread-messages">
         {thread.messages.map(message => (
           <li key={message.id} className={`message message-${message.author}`}>

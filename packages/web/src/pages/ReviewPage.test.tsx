@@ -14,7 +14,7 @@ const aReview = (overrides: Partial<Review> = {}): Review => ({
     { id: 'p2', rank: 2, title: 'Exports both', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 3, end: 3 }, note: 'Export line' }], reviewed: true },
     { id: 'p1', rank: 1, title: 'Changes b', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'New value' }], reviewed: false },
   ],
-  tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 1, end: 1 }, title: 'b is 3', summary: 'Pins new value', reviewed: false }],
+  tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 1, end: 1 }, title: 'b is 3', summary: 'Pins new value', verdict: 'none' }],
   nonCriticalFiles: ['README.md'],
   threads: [],
   batches: [],
@@ -97,7 +97,7 @@ describe('ReviewPage', () => {
 
     await userEvent.click(screen.getByLabelText('Reviewed'))
 
-    expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { kind: 'point', id: 'p1', reviewed: true } }])
+    expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true } }])
   })
 
   it('opens a thread on the selected lines with their snippet', async () => {

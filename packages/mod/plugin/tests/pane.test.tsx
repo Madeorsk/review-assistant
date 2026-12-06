@@ -30,7 +30,7 @@ const review = (overrides: Record<string, unknown> = {}) =>
     base: 'base123',
     head: 'head456',
     points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'e', chunks: [{ file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' }], reviewed: false }],
-    tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 2, end: 2 }, title: 'uppercases two', reviewed: true }],
+    tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 2, end: 2 }, title: 'uppercases two', verdict: 'ok' }],
     nonCriticalFiles: ['README.md'],
     threads: [],
     batches: [],
@@ -57,7 +57,7 @@ describe('review pane', () => {
       expect(await ui.find({ type: 'Text', text: 'points 0/1 · tests 1/1' })).toBeDefined()
       expect(await ui.find({ type: 'Text', text: '☐ #1 Uppercase' })).toBeDefined()
       expect((await ui.find({ key: 'point:p1:0' }))?.text).toContain('src/a.ts:2-2')
-      expect((await ui.find({ key: 'test:t1' }))?.text).toContain('☑ uppercases two')
+      expect((await ui.find({ key: 'test:t1' }))?.text).toContain('✓ uppercases two')
       expect(await ui.find({ key: 'file:README.md' })).toBeUndefined()
 
       await ui.press({ key: 'non-critical' })
@@ -76,6 +76,19 @@ describe('review pane', () => {
 
       expect(saved(files).points[0].reviewed).toBe(true)
       expect(await ui.find({ type: 'Text', text: 'points 1/1 · tests 1/1' })).toBeDefined()
+      await ui.unmount()
+    })
+
+    test(`toggles the OK verdict of a focused test, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review())
+      const ui = await $.ui.mount({ ...PANE, surface })
+
+      await ui.press({ key: 'test:t1' })
+      await ui.press({ key: 'verdict-ok' })
+
+      expect(saved(files).tests[0].verdict).toBe('none')
+      expect(await ui.find({ type: 'Text', text: 'points 0/1 · tests 0/1' })).toBeDefined()
       await ui.unmount()
     })
 

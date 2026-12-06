@@ -41,7 +41,7 @@ describe('agent tools', () => {
     await call('start_review')
     await call('set_review_points', { points: [point] })
     const [{ id }] = (await service.read())!.points
-    await service.user.setReviewed({ kind: 'point', id }, true)
+    await service.user.setReviewed(id, true)
     await call('set_review_points', { points: [point, { ...point, title: 'Other', rank: 2 }] })
     expect((await service.read())!.points.map(p => [p.id === id, p.reviewed])).toEqual([
       [true, true],
@@ -54,7 +54,7 @@ describe('agent tools', () => {
     await call('start_review')
     await call('set_review_points', { points: [point] })
     const [{ id }] = (await service.read())!.points
-    await service.user.setReviewed({ kind: 'point', id }, true)
+    await service.user.setReviewed(id, true)
     await call('set_review_points', { points: [{ ...point, chunks: [{ ...point.chunks[0], range: { start: 1, end: 2 } }] }] })
     expect((await service.read())!.points[0]).toMatchObject({ id, reviewed: false })
   })
@@ -122,7 +122,7 @@ describe('agent tools', () => {
     await call('start_review')
     await call('set_review_points', { points: [point] })
     const [{ id }] = (await service.read())!.points
-    await service.user.setReviewed({ kind: 'point', id }, true)
+    await service.user.setReviewed(id, true)
     const chunks = [{ ...point.chunks[0], range: { start: 3, end: 4 } }]
     await call('update_review_points', { points: [{ id, chunks }] })
     expect((await service.read())!.points[0]).toMatchObject({ chunks, reviewed: false })

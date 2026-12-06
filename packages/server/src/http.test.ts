@@ -90,12 +90,35 @@ describe('HTTP API', () => {
     expect((await call(`/api/threads/${body.threadId}/validate`, { method: 'POST' })).status).toBe(409)
   })
 
-  it('checks an entry as reviewed', async () => {
+  it('sets a test verdict, or challenges the test with a thread on it', async () => {
+    const { call, service } = await setup()
+    await service.start()
+    await service.setTests([{ file: 'a.ts', range: { start: 1, end: 1 }, title: 'works' }])
+    const [{ id }] = (await service.read())!.tests
+
+    expect((await call(`/api/tests/${id}/verdict`, { method: 'POST', body: { verdict: 'ok' } })).status).toBe(200)
+    expect((await service.read())!.tests[0].verdict).toBe('ok')
+
+    const { status, body } = await call(`/api/tests/${id}/challenge`, { method: 'POST', body: { kind: 'batched', text: 'Never fails.' } })
+    expect(status).toBe(201)
+    const review = (await service.read())!
+    expect(review.tests[0].verdict).toBe('challenged')
+    expect(review.threads).toEqual([expect.objectContaining({ id: body.threadId, anchor: { testId: id }, kind: 'batched' })])
+  })
+
+  it('refuses a challenged verdict set directly, and an unknown test', async () => {
+    const { call, service } = await setup()
+    await service.start()
+    expect((await call('/api/tests/nope/verdict', { method: 'POST', body: { verdict: 'challenged' } })).status).toBe(400)
+    expect((await call('/api/tests/nope/verdict', { method: 'POST', body: { verdict: 'ok' } })).status).toBe(409)
+  })
+
+  it('checks a review point as reviewed', async () => {
     const { call, service } = await setup()
     await service.start()
     await service.setReviewPoints([{ rank: 1, title: 't', explanation: 'e', chunks: [{ file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' }] }])
     const [{ id }] = (await service.read())!.points
-    expect((await call('/api/reviewed', { method: 'POST', body: { kind: 'point', id, reviewed: true } })).status).toBe(200)
+    expect((await call('/api/reviewed', { method: 'POST', body: { id, reviewed: true } })).status).toBe(200)
     expect((await service.read())!.points[0].reviewed).toBe(true)
   })
 

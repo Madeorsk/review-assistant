@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseDiff } from './diff.ts'
 import type { Review } from './review.ts'
-import { focusTarget, isUnchangedChunk, linesFor, progress, rankedPoints, snippetOf, threadsFor } from './review-view.ts'
+import { anchorLabel, focusTarget, isUnchangedChunk, linesFor, progress, rankedPoints, snippetOf, threadsFor } from './review-view.ts'
 
 const review: Review = {
   branch: 'feat/x',
@@ -21,7 +21,7 @@ const review: Review = {
       reviewed: false,
     },
   ],
-  tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 5, end: 6 }, title: 'uppercases', summary: 'Pins case', reviewed: false }],
+  tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 5, end: 6 }, title: 'uppercases', summary: 'Pins case', verdict: 'challenged' }],
   nonCriticalFiles: ['README.md'],
   threads: [
     {
@@ -29,6 +29,15 @@ const review: Review = {
       anchor: { file: 'src/a.ts', range: { start: 2, end: 3 }, snippet: '' },
       kind: 'batched',
       status: 'validated',
+      applyNow: false,
+      autoApplied: false,
+      messages: [],
+    },
+    {
+      id: 'challenge',
+      anchor: { testId: 't1' },
+      kind: 'live',
+      status: 'open',
       applyNow: false,
       autoApplied: false,
       messages: [],
@@ -53,7 +62,7 @@ const files = parseDiff(
 
 describe('review view', () => {
   it('counts reviewed points and tests, and batchable threads', () => {
-    expect(progress(review)).toEqual({ points: { done: 1, total: 2 }, tests: { done: 0, total: 1 }, batchable: 1 })
+    expect(progress(review)).toEqual({ points: { done: 1, total: 2 }, tests: { done: 1, total: 1 }, batchable: 1 })
   })
 
   it('ranks review points', () => {
@@ -83,7 +92,7 @@ describe('review view', () => {
     })
     expect(focusTarget(review, { kind: 'point', id: 'p1', chunk: 1 })).toMatchObject({ file: 'src/b.ts', range: { start: 7, end: 9 }, title: '#1 Upper · caller' })
     expect(focusTarget(review, { kind: 'point', id: 'p1', chunk: 5 })).toBeUndefined()
-    expect(focusTarget(review, { kind: 'test', id: 't1' })?.title).toBe('uppercases · Pins case')
+    expect(focusTarget(review, { kind: 'test', id: 't1' })).toMatchObject({ title: 'uppercases · Pins case', testId: 't1', verdict: 'challenged' })
     expect(focusTarget(review, { kind: 'file', id: 'README.md' })).toEqual({ file: 'README.md', title: 'README.md' })
     expect(focusTarget(review, { kind: 'point', id: 'gone' })).toBeUndefined()
   })
@@ -97,6 +106,17 @@ describe('review view', () => {
     const lines = linesFor(files, { file: 'src/a.test.ts', range: { start: 5, end: 6 }, title: '' }, text)
     expect(lines.map(l => l.line)).toEqual([2, 3, 4, 5, 6, 7, 8, 9])
     expect(lines[0]).toEqual({ kind: 'context', text: 'line 2', line: 2 })
+  })
+
+  it('lists the threads challenging the focused test', () => {
+    const test = focusTarget(review, { kind: 'test', id: 't1' })!
+    expect(threadsFor(review, test).map(t => t.id)).toEqual(['challenge'])
+  })
+
+  it('labels a line anchor by its range and a test anchor by the test title', () => {
+    expect(anchorLabel(review, { file: 'src/a.ts', range: { start: 2, end: 3 }, snippet: '' })).toBe('src/a.ts:2-3')
+    expect(anchorLabel(review, { testId: 't1' })).toBe('test: uppercases')
+    expect(anchorLabel(review, { testId: 'gone' })).toBe('test: gone')
   })
 
   it('lists threads anchored in the focused range only', () => {

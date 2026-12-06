@@ -62,7 +62,7 @@ export const createAgentTools = (service: ReviewService) => [
   tool(
     'set_tests',
     'Replace the tests of the review: changed tests and existing tests covering changed code. Summary of what it pins: 10 words max, only when the title is not enough.',
-    { tests: z.array(TestEntrySchema.omit({ id: true, reviewed: true })) },
+    { tests: z.array(TestEntrySchema.omit({ id: true, verdict: true })) },
     ({ tests }) => service.setTests(tests),
   ),
   tool(
@@ -113,7 +113,7 @@ export const createAgentTools = (service: ReviewService) => [
   ),
   tool(
     'update_tests',
-    'Update tests touched by a fix. Changed tests lose their reviewed check.',
+    'Update tests touched by a fix. Changed tests get their verdict reset.',
     {
       tests: z.array(
         z.object({ id: z.string(), range: LineRangeSchema.optional(), title: z.string().min(1).optional(), summary: TestEntrySchema.shape.summary }),

@@ -13,6 +13,8 @@ export const threadView = (
   ui: Ui,
   props: {
     thread: Thread
+    /** Label of what the thread is anchored on, e.g. `src/a.ts:2-3`. */
+    anchor: string
     onReply: (text: string) => void
     onValidate: () => void
     onApplyNow: (applyNow: boolean) => void
@@ -26,9 +28,9 @@ export const threadView = (
   return (
     <Box key={key('box')} flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
       <Text dimColor>
-        {`${thread.anchor.file}:${thread.anchor.range.start}-${thread.anchor.range.end} · ${threadBadges(thread)}`}
+        {`${props.anchor} · ${threadBadges(thread)}`}
       </Text>
-      {isSolved && thread.anchor.snippet ? (
+      {isSolved && 'snippet' in thread.anchor && thread.anchor.snippet ? (
         <Text dimColor italic>
           {thread.anchor.snippet}
         </Text>
