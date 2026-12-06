@@ -75,14 +75,19 @@ const hiddenDecorations = (state: EditorState, ranges: readonly LineRange[]) => 
   return builder.finish()
 }
 
+const hiddenField = StateField.define<readonly LineRange[]>({
+  create: () => [],
+  update: (ranges, transaction) =>
+    transaction.effects.reduce((next, effect) => (effect.is(revealLines) ? subtractRange(next, effect.value.from, effect.value.to) : next), ranges),
+  provide: field => EditorView.decorations.compute([field], state => hiddenDecorations(state, state.field(field))),
+})
+
 /** Hides `initial` line ranges behind "N hidden lines" bars; pressing a bar shows its lines. */
-export const hiddenLines = (initial: readonly LineRange[]) =>
-  StateField.define<readonly LineRange[]>({
-    create: () => initial,
-    update: (ranges, transaction) =>
-      transaction.effects.reduce((next, effect) => (effect.is(revealLines) ? subtractRange(next, effect.value.from, effect.value.to) : next), ranges),
-    provide: field => EditorView.decorations.compute([field], state => hiddenDecorations(state, state.field(field))),
-  })
+export const hiddenLines = (initial: readonly LineRange[]) => hiddenField.init(() => initial)
+
+/** True when line `line` of the view is hidden behind a bar. */
+export const isLineHidden = (state: EditorState, line: number) =>
+  (state.field(hiddenField, false) ?? []).some(range => line >= range.start && line <= range.end)
 
 class DeletedLinesWidget extends WidgetType {
   constructor(readonly lines: DeletedRun['lines']) {

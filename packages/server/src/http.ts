@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -32,6 +33,7 @@ const CommentBody = z.object({ anchor: AnchorSchema, kind: z.enum(['live', 'batc
 const TextBody = z.object({ text: z.string().min(1) })
 const OptionalTextBody = z.object({ text: z.string().min(1).optional() })
 const ApplyNowBody = z.object({ applyNow: z.boolean() })
+const OpenBody = z.object({ file: z.string().min(1), line: z.int().min(1) })
 const ReviewedBody = z.object({ id: z.string().min(1), reviewed: z.boolean() })
 const VerdictBody = z.object({ verdict: z.enum(['none', 'ok']) })
 const ChallengeBody = z.object({ kind: z.enum(['live', 'batched']), applyNow: z.boolean().optional(), text: z.string().min(1) })
@@ -73,10 +75,26 @@ const send = (response: ServerResponse, status: number, body: unknown) => {
  * emitting `change` whenever the review file changes, and the built web UI from `webRoot`.
  *
  * Routes: `GET /api/review`, `GET /api/file?path=[&at=base]`, `GET /api/events`, `POST /api/threads`,
- * `POST /api/threads/:id/{reply,validate,apply-now,solve}`, `POST /api/reviewed`, `POST /api/tests/:id/{verdict,challenge}`, `POST /api/batches`.
+ * `GET /api/workspace`, `POST /api/open`, `POST /api/threads/:id/{reply,validate,apply-now,solve}`, `POST /api/reviewed`, `POST /api/tests/:id/{verdict,challenge}`, `POST /api/batches`.
  * Call `close()` to stop the change polling.
  */
-export const createHttpHandler = (service: ReviewService, options: { webRoot?: string } = {}) => {
+/** What the web UI can do beyond the review: navigate code through a language server, open files in the user's editor. */
+export type WorkspaceOptions = {
+  /** Absolute path of the repo root. */
+  root: string
+  navigation: boolean
+  /** Editor command, `{file}` and `{line}` replaced in each space-separated argument. No quoting. */
+  editor?: string
+}
+
+/** Argv running `template` on an absolute file path and a line. */
+export const editorCommand = (template: string, file: string, line: number) =>
+  template
+    .trim()
+    .split(/\s+/)
+    .map(arg => arg.replaceAll('{file}', file).replaceAll('{line}', String(line)))
+
+export const createHttpHandler = (service: ReviewService, options: { webRoot?: string; workspace?: WorkspaceOptions } = {}) => {
   const listeners = new Set<ServerResponse>()
   let lastChange: number | undefined
   const timer = setInterval(async () => {
@@ -106,6 +124,18 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
         Promise.reject(error instanceof ReviewNotFoundError ? error : new HttpError(404, `No file ${path} at ${atBase ? 'the review base' : 'HEAD'}`)),
       )
       return send(response, 200, { text })
+    }
+    if (route === 'GET /api/workspace') {
+      const workspace = options.workspace
+      return send(response, 200, { root: workspace?.root ?? null, navigation: !!workspace?.navigation, openInEditor: !!workspace?.editor })
+    }
+    if (route === 'POST /api/open') {
+      const { file, line } = parse(OpenBody, await readJson(request))
+      if (!options.workspace?.editor) throw new HttpError(404, 'No editor configured: set REVIEW_ASSISTANT_EDITOR')
+      if (!isRepoPath(file)) throw new HttpError(400, 'Path must be relative to the repo root')
+      const [command, ...args] = editorCommand(options.workspace.editor, join(options.workspace.root, file), line)
+      spawn(command, args, { cwd: options.workspace.root, detached: true, stdio: 'ignore' }).on('error', () => undefined).unref()
+      return send(response, 200, { ok: true })
     }
     if (route === 'GET /api/events') {
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
@@ -186,14 +216,16 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
 
 /**
  * Serves the web UI on 127.0.0.1, from `port` or the next free one among the following 20.
- * With `lsp`, also relays WebSocket `/lsp` to the language server `lsp.command` started in `lsp.cwd`; see `attachLspRelay`.
+ * With `lsp`, also relays WebSocket `/lsp` to the language server `lsp.command` started in `lsp.cwd`, the repo root; see `attachLspRelay`.
+ * `editor` is the command `POST /api/open` runs; see `editorCommand`.
  * Resolves the URL and a `close()` stopping everything.
  */
 export const startHttpServer = async (
   service: ReviewService,
-  options: { port: number; webRoot?: string; lsp?: { cwd: string; command: string[] | undefined } },
+  options: { port: number; webRoot?: string; lsp?: { cwd: string; command: string[] | undefined }; editor?: string },
 ) => {
-  const handler = createHttpHandler(service, { webRoot: options.webRoot })
+  const workspace = options.lsp && { root: options.lsp.cwd, navigation: !!options.lsp.command, editor: options.editor }
+  const handler = createHttpHandler(service, { webRoot: options.webRoot, workspace })
   const server = createServer((request, response) => void handler.handle(request, response))
   const relay = options.lsp && attachLspRelay(server, options.lsp)
   const listen = (port: number) =>

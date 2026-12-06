@@ -4,6 +4,7 @@ import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, lineNumbers } from '@codemirror/view'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { cn } from '@/lib/utils'
 import { blockSlots, codeViewTheme, gitDiff, hiddenAround, hiddenLines, selectedLines, setBlocks } from './code-extensions.ts'
 import { CODE_THEMES, useCodeSettings } from './code-settings.ts'
 
@@ -23,6 +24,10 @@ type Props = {
   selection?: LineRange
   onSelectionChange: (selection: LineRange | undefined) => void
   blocks?: readonly CodeBlock[]
+  /** Classes of the outer box, e.g. a max height: the code scrolls inside it. */
+  className?: string
+  /** Called with the editor once created, and with `undefined` once destroyed. */
+  onView?: (view: EditorView | undefined) => void
   /** More CodeMirror extensions, e.g. code navigation. Keep it the same value between renders: a new one rebuilds the view. */
   extensions?: Extension
 }
@@ -42,7 +47,7 @@ const languageFor = (path: string) => {
  * hidden lines around `range`, line selection reported through `onSelectionChange`, and `blocks` under their lines.
  * Theme and size follow the shared code settings.
  */
-export const CodeView = ({ path, text, hunks, range, selection, onSelectionChange, blocks = NO_BLOCKS, extensions = NO_EXTENSIONS }: Props) => {
+export const CodeView = ({ path, text, hunks, range, selection, onSelectionChange, blocks = NO_BLOCKS, extensions = NO_EXTENSIONS, onView, className }: Props) => {
   const host = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<EditorView>()
   const [containers] = useState(() => new Map<string, HTMLElement>())
@@ -50,6 +55,8 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
   const settings = useCodeSettings()
   const onSelection = useRef(onSelectionChange)
   onSelection.current = onSelectionChange
+  const onViewRef = useRef(onView)
+  onViewRef.current = onView
   const hunksKey = JSON.stringify(hunks)
 
   const container = (key: string) => {
@@ -88,7 +95,9 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
     })
     const created = new EditorView({ state, parent: host.current! })
     setView(created)
+    onViewRef.current?.(created)
     return () => {
+      onViewRef.current?.(undefined)
       created.destroy()
       setView(undefined)
     }
@@ -114,7 +123,7 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
   })
 
   return (
-    <div className="overflow-hidden rounded-lg border" style={{ '--code-size': `${settings.size}px` } as CSSProperties}>
+    <div className={cn('overflow-hidden rounded-lg border [&_.cm-editor]:max-h-[inherit] [&_.cm-scroller]:overflow-auto', className)} style={{ '--code-size': `${settings.size}px` } as CSSProperties}>
       <div ref={host} aria-label={path} role="region" />
       {view ? blocks.map(block => createPortal(block.node, container(block.key), block.key)) : null}
     </div>

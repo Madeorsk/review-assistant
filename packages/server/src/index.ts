@@ -12,6 +12,7 @@ const web = await startHttpServer(createNodeService(process.cwd()), {
   port: Number(process.env.REVIEW_ASSISTANT_PORT) || DEFAULT_PORT,
   webRoot: fileURLToPath(new URL('./web/', import.meta.url)),
   lsp: { cwd: root, command: await findTypeScriptServer(root) },
+  editor: process.env.REVIEW_ASSISTANT_EDITOR || undefined,
 })
 process.stdout.write(`${web.url}\n`)
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => void web.close().then(() => process.exit(0)))

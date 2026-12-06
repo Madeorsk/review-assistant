@@ -36,6 +36,27 @@ export const api = {
   setVerdict: (testId: string, verdict: 'none' | 'ok') => post(`/api/tests/${testId}/verdict`, { verdict }),
   challenge: (testId: string, input: { kind: Thread['kind']; applyNow: boolean; text: string }) => post(`/api/tests/${testId}/challenge`, input),
   submitBatch: () => post('/api/batches'),
+  workspace: () => call<Workspace>('/api/workspace'),
+  open: (file: string, line: number) => post('/api/open', { file, line }),
+}
+
+/** What the server offers beyond the review. `root` is the repo root's absolute path, `null` when unknown. */
+export type Workspace = { root: string | null; navigation: boolean; openInEditor: boolean }
+
+/** The server's workspace, `undefined` while loading or when the server does not tell. */
+export const useWorkspace = () => {
+  const [workspace, setWorkspace] = useState<Workspace>()
+  useEffect(() => {
+    let isCurrent = true
+    api
+      .workspace()
+      .then(result => isCurrent && setWorkspace(result))
+      .catch(() => undefined)
+    return () => {
+      isCurrent = false
+    }
+  }, [])
+  return workspace
 }
 
 export type ReviewState =

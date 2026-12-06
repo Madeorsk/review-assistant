@@ -1,9 +1,9 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createGitRepo } from '@review-assistant/core/testing'
 import { startHttpServer } from './http.ts'
 import { createNodeService } from './services.ts'
@@ -15,13 +15,14 @@ afterEach(async () => {
 
 const anchor = { file: 'a.ts', range: { start: 1, end: 1 }, snippet: 'two' }
 
-const setup = async (options: { webRoot?: string; port?: number } = {}) => {
+const setup = async (options: { webRoot?: string; port?: number; editor?: string; workspace?: boolean } = {}) => {
   const repo = createGitRepo()
   repo.commit({ 'a.ts': 'one\n' })
   repo.git('switch', '-q', '-c', 'feat/x')
   repo.commit({ 'a.ts': 'two\n' })
   const service = createNodeService(repo.dir)
-  const web = await startHttpServer(service, { port: options.port ?? 0, webRoot: options.webRoot })
+  const lsp = options.workspace || options.editor ? { cwd: repo.dir, command: undefined } : undefined
+  const web = await startHttpServer(service, { port: options.port ?? 0, webRoot: options.webRoot, lsp, editor: options.editor })
   closers.push(web.close)
   const call = async (path: string, init?: { method?: string; body?: unknown }) => {
     const response = await fetch(new URL(path, web.url), {
@@ -164,6 +165,35 @@ describe('HTTP API', () => {
     await reader.cancel()
     expect(received).toContain('event: change')
   }, 5000)
+})
+
+describe('workspace', () => {
+  it('tells the repo root and that navigation and the editor are off', async () => {
+    const { call, repo } = await setup({ workspace: true })
+    expect(await call('/api/workspace')).toEqual({ status: 200, body: { root: repo.dir, navigation: false, openInEditor: false } })
+  })
+
+  it('refuses to open a file without an editor', async () => {
+    const { call } = await setup({ workspace: true })
+    expect((await call('/api/open', { method: 'POST', body: { file: 'a.ts', line: 3 } })).status).toBe(404)
+  })
+
+  it('opens a repo file at a line with the configured editor command', async () => {
+    const out = join(mkdtempSync(join(tmpdir(), 'review-editor-')), 'args.json')
+    const script = join(mkdtempSync(join(tmpdir(), 'review-editor-')), 'editor.mjs')
+    writeFileSync(script, `import { writeFileSync } from 'node:fs'\nwriteFileSync(${JSON.stringify(out)}, JSON.stringify(process.argv.slice(2)))\n`)
+    const { call, repo } = await setup({ editor: `${process.execPath} ${script} --goto {file}:{line}` })
+
+    expect((await call('/api/workspace')).body.openInEditor).toBe(true)
+    expect((await call('/api/open', { method: 'POST', body: { file: 'src/a.ts', line: 3 } })).status).toBe(200)
+
+    await vi.waitFor(() => expect(JSON.parse(readFileSync(out, 'utf8'))).toEqual(['--goto', `${repo.dir}/src/a.ts:3`]), { timeout: 3000 })
+  })
+
+  it('refuses to open a path outside the repo', async () => {
+    const { call } = await setup({ editor: 'true {file}' })
+    expect((await call('/api/open', { method: 'POST', body: { file: '../x', line: 1 } })).status).toBe(400)
+  })
 })
 
 describe('cross-site protection', () => {

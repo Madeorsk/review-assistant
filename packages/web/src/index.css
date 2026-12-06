@@ -81,6 +81,16 @@
   --color-diff-add: var(--diff-add);
   --color-diff-delete: var(--diff-delete);
   --color-line-selected: var(--line-selected);
+  --animate-flash: flash 1.4s ease-out;
+
+  @keyframes flash {
+    from {
+      box-shadow: 0 0 0 3px var(--ring);
+    }
+    to {
+      box-shadow: 0 0 0 3px transparent;
+    }
+  }
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
