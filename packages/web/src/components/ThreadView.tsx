@@ -1,6 +1,11 @@
 import type { Thread } from '@review-assistant/core'
-import { useState } from 'react'
-import './ThreadView.css'
+import { useId, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
 
 const badges = (thread: Thread) =>
   [thread.kind, thread.status, thread.applyNow && 'apply now', thread.autoApplied && 'auto-applied'].filter(Boolean) as string[]
@@ -10,7 +15,7 @@ const MessageForm = ({ label, submitLabel, onSubmit }: { label: string; submitLa
   const [text, setText] = useState('')
   return (
     <form
-      className="message-form"
+      className="grid gap-2"
       onSubmit={event => {
         event.preventDefault()
         if (!text.trim()) return
@@ -18,8 +23,10 @@ const MessageForm = ({ label, submitLabel, onSubmit }: { label: string; submitLa
         setText('')
       }}
     >
-      <textarea aria-label={label} placeholder={label} value={text} onChange={event => setText(event.target.value)} rows={3} />
-      <button type="submit">{submitLabel}</button>
+      <Textarea aria-label={label} placeholder={label} value={text} onChange={event => setText(event.target.value)} rows={3} />
+      <Button type="submit" size="sm" className="justify-self-end">
+        {submitLabel}
+      </Button>
     </form>
   )
 }
@@ -38,40 +45,42 @@ type ThreadProps = {
 export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, onSolve }: ThreadProps) => {
   const isSolved = thread.status === 'solved'
   return (
-    <article className={`thread${isSolved ? ' thread-solved' : ''}`} aria-label={`Thread on ${anchor}`}>
-      <header className="thread-header">
-        <span className="thread-anchor">{anchor}</span>
+    <article className={cn('my-2 grid gap-2 rounded-lg border bg-card p-3 text-sm', isSolved && 'opacity-75')} aria-label={`Thread on ${anchor}`}>
+      <header className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-xs text-muted-foreground">{anchor}</span>
         {badges(thread).map(badge => (
-          <span key={badge} className="badge">
+          <Badge key={badge} variant="outline">
             {badge}
-          </span>
+          </Badge>
         ))}
       </header>
-      {isSolved && 'snippet' in thread.anchor && thread.anchor.snippet ? <pre className="thread-snippet">{thread.anchor.snippet}</pre> : null}
-      <ol className="thread-messages">
+      {isSolved && 'snippet' in thread.anchor && thread.anchor.snippet ? (
+        <pre className="rounded-md bg-muted px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{thread.anchor.snippet}</pre>
+      ) : null}
+      <ol className="grid gap-1.5">
         {thread.messages.map(message => (
-          <li key={message.id} className={`message message-${message.author}`}>
-            <strong>{message.author}</strong> {message.text}
+          <li key={message.id}>
+            <strong className={message.author === 'agent' ? 'text-primary' : undefined}>{message.author}</strong> {message.text}
           </li>
         ))}
       </ol>
       {isSolved ? null : (
-        <footer className="thread-actions">
+        <footer className="grid gap-2">
           <MessageForm label="Reply" submitLabel="Send" onSubmit={onReply} />
-          <div className="thread-buttons">
+          <div className="flex flex-wrap gap-2">
             {thread.status === 'proposed' ? (
-              <button type="button" className="primary" onClick={onValidate}>
+              <Button type="button" size="sm" onClick={onValidate}>
                 Validate proposal
-              </button>
+              </Button>
             ) : null}
             {thread.kind === 'live' ? (
-              <button type="button" onClick={() => onApplyNow(!thread.applyNow)}>
+              <Button type="button" size="sm" variant="outline" onClick={() => onApplyNow(!thread.applyNow)}>
                 {thread.applyNow ? 'Wait for validation' : 'Apply now'}
-              </button>
+              </Button>
             ) : null}
-            <button type="button" onClick={onSolve}>
+            <Button type="button" size="sm" variant="ghost" onClick={onSolve}>
               Resolve
-            </button>
+            </Button>
           </div>
         </footer>
       )}
@@ -88,17 +97,19 @@ type ComposerProps = {
 export const Composer = ({ rangeLabel, onSubmit }: ComposerProps) => {
   const [kind, setKind] = useState<Thread['kind']>('live')
   const [applyNow, setApplyNow] = useState(false)
+  const applyNowId = useId()
   return (
-    <section className="composer" aria-label={`Comment on ${rangeLabel}`}>
-      <div className="composer-options">
-        <span className="thread-anchor">{rangeLabel}</span>
-        <label>
-          <input type="radio" name="kind" checked={kind === 'live'} onChange={() => setKind('live')} /> Live: fixed right away
+    <section className="my-2 grid gap-2 rounded-lg border bg-card p-3 text-sm" aria-label={`Comment on ${rangeLabel}`}>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="font-mono text-xs text-muted-foreground">{rangeLabel}</span>
+        <label className="flex items-center gap-1.5">
+          <input type="radio" name="kind" className="accent-primary" checked={kind === 'live'} onChange={() => setKind('live')} /> Live: fixed right away
         </label>
-        <label>
+        <label className="flex items-center gap-1.5">
           <input
             type="radio"
             name="kind"
+            className="accent-primary"
             checked={kind === 'batched'}
             onChange={() => {
               setKind('batched')
@@ -108,9 +119,10 @@ export const Composer = ({ rangeLabel, onSubmit }: ComposerProps) => {
           Batched: fixed with the batch
         </label>
         {kind === 'live' ? (
-          <label>
-            <input type="checkbox" checked={applyNow} onChange={event => setApplyNow(event.target.checked)} /> Apply now
-          </label>
+          <div className="flex items-center gap-1.5">
+            <Checkbox id={applyNowId} checked={applyNow} onCheckedChange={checked => setApplyNow(checked === true)} />
+            <Label htmlFor={applyNowId}>Apply now</Label>
+          </div>
         ) : null}
       </div>
       <MessageForm label="Comment" submitLabel="Comment" onSubmit={text => onSubmit({ kind, applyNow: kind === 'live' && applyNow, text })} />

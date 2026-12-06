@@ -12,13 +12,18 @@ import {
   type Review,
   type ReviewFocus,
 } from '@review-assistant/core'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
+import { cn } from '@/lib/utils'
 import { api, useReview } from '../api.ts'
 import { DiffView } from '../components/DiffView.tsx'
 import { Composer, ThreadView } from '../components/ThreadView.tsx'
-import './ReviewPage.css'
 
 const VERDICT_MARK = { none: '☐', ok: '✓', challenged: '⚑' }
+
+const SECTION_TITLE = 'mt-4 mb-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase first:mt-0'
 
 const sameFocus = (a: ReviewFocus | null, b: ReviewFocus) => a?.kind === b.kind && a.id === b.id && a.chunk === b.chunk
 
@@ -40,30 +45,35 @@ const useFileAtHead = (path: string | undefined) => {
   return text
 }
 
+/** A labelled checkbox. */
+const Check = ({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) => {
+  const id = useId()
+  return (
+    <div className="flex items-center gap-2">
+      <Checkbox id={id} checked={checked} onCheckedChange={value => onChange(value === true)} />
+      <Label htmlFor={id}>{label}</Label>
+    </div>
+  )
+}
+
 const Detail = ({ review, files, focus, act }: { review: Review; files: DiffFile[]; focus: ReviewFocus; act: (action: () => Promise<unknown>) => void }) => {
   const [selection, setSelection] = useState<LineSelection>()
   useEffect(() => setSelection(undefined), [focus.kind, focus.id, focus.chunk])
   const target = focusTarget(review, focus)
   const needsFile = !!target?.range && !linesFor(files, target).length
   const fileText = useFileAtHead(needsFile ? target?.file : undefined)
-  if (!target) return <p className="muted">This entry left the review.</p>
+  if (!target) return <p className="text-muted-foreground">This entry left the review.</p>
 
   const lines = linesFor(files, target, fileText)
   const range = selection && selectedRange(selection)
 
   return (
-    <section className="detail">
-      <header className="detail-header">
-        <h2>{target.title}</h2>
-        {focus.kind === 'point' ? (
-          <label className="reviewed">
-            <input type="checkbox" checked={!!target.reviewed} onChange={event => act(() => api.setReviewed(focus.id, event.target.checked))} /> Reviewed
-          </label>
-        ) : null}
+    <section className="grid gap-3">
+      <header className="flex items-baseline gap-4">
+        <h2 className="text-base font-semibold">{target.title}</h2>
+        {focus.kind === 'point' ? <Check label="Reviewed" checked={!!target.reviewed} onChange={checked => act(() => api.setReviewed(focus.id, checked))} /> : null}
         {focus.kind === 'test' ? (
-          <label className="reviewed">
-            <input type="checkbox" checked={target.verdict === 'ok'} onChange={event => act(() => api.setVerdict(focus.id, event.target.checked ? 'ok' : 'none'))} /> OK
-          </label>
+          <Check label="OK" checked={target.verdict === 'ok'} onChange={checked => act(() => api.setVerdict(focus.id, checked ? 'ok' : 'none'))} />
         ) : null}
       </header>
       {lines.length ? (
@@ -87,7 +97,7 @@ const Detail = ({ review, files, focus, act }: { review: Review; files: DiffFile
           }
         />
       ) : (
-        <p className="muted">No code to show for this entry.</p>
+        <p className="text-muted-foreground">No code to show for this entry.</p>
       )}
       {threadsFor(review, target).map(thread => (
         <ThreadView
@@ -118,49 +128,53 @@ export const ReviewPage = () => {
       .catch(failure => setError(failure instanceof Error ? failure.message : String(failure)))
   }
 
-  if (state.status === 'loading') return <p className="muted page">Loading the review…</p>
-  if (state.status === 'missing') return <p className="page">{state.message}</p>
-  if (state.status === 'error') return <p className="page error">{`Review unavailable: ${state.message}`}</p>
+  if (state.status === 'loading') return <p className="p-6 text-muted-foreground">Loading the review…</p>
+  if (state.status === 'missing') return <p className="p-6">{state.message}</p>
+  if (state.status === 'error') return <p className="p-6 text-destructive">{`Review unavailable: ${state.message}`}</p>
 
   const { review, files } = state
   const stats = progress(review)
   const entry = (key: ReviewFocus, label: ReactNode) => (
     <li key={`${key.kind}:${key.id}:${key.chunk ?? ''}`}>
-      <button type="button" className={`entry${sameFocus(focus, key) ? ' entry-active' : ''}`} onClick={() => setFocus(key)}>
+      <button
+        type="button"
+        className={cn('grid w-full gap-0.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted', sameFocus(focus, key) && 'bg-line-selected hover:bg-line-selected')}
+        onClick={() => setFocus(key)}
+      >
         {label}
       </button>
     </li>
   )
 
   return (
-    <div className="review-page">
-      <header className="topbar">
+    <div className="flex h-screen flex-col">
+      <header className="flex flex-wrap items-center gap-4 border-b px-4 py-2.5 text-sm">
         <strong>{review.branch}</strong>
         <span>{`points ${stats.points.done}/${stats.points.total} · tests ${stats.tests.done}/${stats.tests.total}`}</span>
-        <button type="button" className="primary" disabled={stats.batchable === 0} onClick={() => act(api.submitBatch)}>
+        <Button type="button" size="sm" disabled={stats.batchable === 0} onClick={() => act(api.submitBatch)}>
           {`Submit batch (${stats.batchable})`}
-        </button>
-        <span className="muted note">Live comments wake the agent only while the Claude Code mod runs.</span>
+        </Button>
+        <span className="ml-auto text-xs text-muted-foreground">Live comments wake the agent only while the Claude Code mod runs.</span>
       </header>
       {error ? (
-        <p role="alert" className="error">
+        <p role="alert" className="px-4 py-2 text-sm text-destructive">
           {error}
         </p>
       ) : null}
-      <div className="columns">
-        <nav className="sidebar" aria-label="Review entries">
-          <h3>Review points</h3>
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <nav className="shrink-0 overflow-y-auto border-b p-3 md:w-85 md:border-r md:border-b-0" aria-label="Review entries">
+          <h3 className={SECTION_TITLE}>Review points</h3>
           <ul>
             {rankedPoints(review).map(point => (
-              <li key={`point:${point.id}`}>
-                <span>{`${point.reviewed ? '☑' : '☐'} #${point.rank} ${point.title}`}</span>
-                <ul>
+              <li key={`point:${point.id}`} className="mb-1">
+                <span className="px-2 text-sm font-medium">{`${point.reviewed ? '☑' : '☐'} #${point.rank} ${point.title}`}</span>
+                <ul className="pl-3">
                   {point.chunks.map((chunk, index) =>
                     entry(
                       { kind: 'point', id: point.id, chunk: index },
                       <>
                         <span>{`${chunk.file}:${chunk.range.start}-${chunk.range.end}`}</span>
-                        <span className="muted">{chunk.note}</span>
+                        <span className="text-xs text-muted-foreground">{chunk.note}</span>
                       </>,
                     ),
                   )}
@@ -168,25 +182,32 @@ export const ReviewPage = () => {
               </li>
             ))}
           </ul>
-          <h3>Tests</h3>
+          <h3 className={SECTION_TITLE}>Tests</h3>
           <ul>
             {review.tests.map(test =>
               entry(
                 { kind: 'test', id: test.id },
                 <>
                   <span>{`${VERDICT_MARK[test.verdict]} ${test.title}`}</span>
-                  {test.summary ? <span className="muted">{test.summary}</span> : null}
+                  {test.summary ? <span className="text-xs text-muted-foreground">{test.summary}</span> : null}
                 </>,
               ),
             )}
           </ul>
-          <button type="button" className="disclosure" aria-expanded={showNonCritical} onClick={() => setShowNonCritical(shown => !shown)}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="mt-3 w-full justify-start"
+            aria-expanded={showNonCritical}
+            onClick={() => setShowNonCritical(shown => !shown)}
+          >
             {`${showNonCritical ? '▾' : '▸'} Non-critical files (${review.nonCriticalFiles.length})`}
-          </button>
+          </Button>
           {showNonCritical ? <ul>{review.nonCriticalFiles.map(file => entry({ kind: 'file', id: file }, <span>{file}</span>))}</ul> : null}
         </nav>
-        <main className="main">
-          {focus ? <Detail review={review} files={files} focus={focus} act={act} /> : <p className="muted">Pick a review point, a test or a file.</p>}
+        <main className="flex-1 overflow-y-auto px-6 py-4">
+          {focus ? <Detail review={review} files={files} focus={focus} act={act} /> : <p className="text-muted-foreground">Pick a review point, a test or a file.</p>}
         </main>
       </div>
     </div>

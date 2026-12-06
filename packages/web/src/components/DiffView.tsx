@@ -1,7 +1,7 @@
 import { isSelected, selectedRange, type CodeLine, type LineSelection } from '@review-assistant/core'
 import { useEffect, useState, type ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 import { useHighlightedLines } from '../highlight.ts'
-import './DiffView.css'
 
 type Props = {
   path: string
@@ -13,6 +13,7 @@ type Props = {
 }
 
 const SIGN = { add: '+', delete: '-', context: ' ' } as const
+const LINE_BACKGROUND = { add: 'bg-diff-add', delete: 'bg-diff-delete', context: '' } as const
 
 /**
  * Code or diff lines with head-side line numbers and highlighting.
@@ -36,7 +37,7 @@ export const DiffView = ({ path, lines, selection, onSelectionChange, composer }
   const range = selection && selectedRange(selection)
 
   return (
-    <div className="diff-view" role="table" aria-label={path}>
+    <div className="overflow-x-auto rounded-lg border font-mono text-[13px] leading-normal select-none" role="table" aria-label={path}>
       {lines.map((line, index) => {
         const number = line.line
         const selected = number !== undefined && isSelected(selection, number)
@@ -44,7 +45,12 @@ export const DiffView = ({ path, lines, selection, onSelectionChange, composer }
           <div key={index}>
             <div
               role="row"
-              className={`diff-line diff-${line.kind}${selected ? ' diff-selected' : ''}`}
+              className={cn(
+                'flex whitespace-pre',
+                LINE_BACKGROUND[line.kind],
+                number !== undefined && 'cursor-pointer',
+                selected && 'bg-line-selected shadow-[inset_3px_0_var(--primary)]',
+              )}
               aria-selected={selected}
               data-line={number}
               onMouseDown={event => {
@@ -59,9 +65,9 @@ export const DiffView = ({ path, lines, selection, onSelectionChange, composer }
                 if (isDragging && number !== undefined && selection) onSelectionChange({ anchor: selection.anchor ?? selection.cursor, cursor: number })
               }}
             >
-              <span className="diff-number">{number ?? ''}</span>
-              <span className="diff-sign">{SIGN[line.kind]}</span>
-              <code className="diff-code">
+              <span className="w-16 shrink-0 pr-3 text-right text-muted-foreground">{number ?? ''}</span>
+              <span className="w-6 shrink-0 text-muted-foreground">{SIGN[line.kind]}</span>
+              <code className="dark:[&_span]:text-(--shiki-dark)!">
                 {tokens?.[index]
                   ? tokens[index].map((token, offset) => (
                       <span key={offset} style={token.htmlStyle}>
@@ -71,7 +77,7 @@ export const DiffView = ({ path, lines, selection, onSelectionChange, composer }
                   : line.text}
               </code>
             </div>
-            {composer && range && !isDragging && number === range.end ? <div className="diff-composer">{composer}</div> : null}
+            {composer && range && !isDragging && number === range.end ? <div className="border-y px-3 py-2 font-sans whitespace-normal select-text">{composer}</div> : null}
           </div>
         )
       })}
