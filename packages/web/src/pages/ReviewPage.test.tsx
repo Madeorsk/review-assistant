@@ -67,7 +67,8 @@ afterEach(() => {
 })
 
 const posts = () => requests.filter(request => request.method === 'POST')
-const chunk = () => screen.findByRole('region', { name: /^Chunk 1 of 1/ })
+const point = (title: string) => screen.getByRole('article', { name: title })
+const chunk = () => within(point('Changes b')).findByRole('region', { name: /^Chunk 1 of 1/ })
 const codeLines = (element: HTMLElement) => [...element.querySelectorAll('.cm-line')].map(line => line.textContent)
 
 describe('ReviewPage', () => {
@@ -92,14 +93,17 @@ describe('ReviewPage', () => {
     expect(within(nav).getByText('README.md')).toBeInTheDocument()
   })
 
-  it('shows the focused point with its chunk code and checks it as reviewed', async () => {
+  it('stacks every point, the picked one focused, reviewed ones collapsed', async () => {
     render(<ReviewPage />)
     await userEvent.click(await screen.findByRole('button', { name: /#1 Changes b/ }))
-    expect(screen.getByRole('heading', { name: '#1 Changes b' })).toBeInTheDocument()
+    expect(point('Changes b')).toHaveAttribute('aria-current', 'true')
+    expect(point('Exports both')).not.toHaveAttribute('aria-current')
     const card = await chunk()
     await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
+    expect(within(point('Exports both')).queryByRole('region', { name: /^Chunk/ })).not.toBeInTheDocument()
+    expect(within(point('Exports both')).getByRole('button', { name: 'Show point' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Reviewed' }))
+    await userEvent.click(within(point('Changes b')).getByRole('checkbox', { name: 'Reviewed' }))
 
     expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true } }])
   })
@@ -198,21 +202,33 @@ describe('ReviewPage', () => {
     it('moves to the next and previous point with j and k, wrapping around', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
+      const focused = () => screen.getAllByRole('article').find(article => article.getAttribute('aria-current') === 'true')?.getAttribute('aria-label')
+      expect(focused()).toBeUndefined()
       await userEvent.keyboard('j')
-      expect(screen.getByRole('heading', { name: '#1 Changes b' })).toBeInTheDocument()
+      expect(focused()).toBe('Changes b')
       await userEvent.keyboard('j')
-      expect(screen.getByRole('heading', { name: '#2 Exports both' })).toBeInTheDocument()
+      expect(focused()).toBe('Exports both')
       await userEvent.keyboard('j')
-      expect(screen.getByRole('heading', { name: '#1 Changes b' })).toBeInTheDocument()
+      expect(focused()).toBe('Changes b')
       await userEvent.keyboard('k')
-      expect(screen.getByRole('heading', { name: '#2 Exports both' })).toBeInTheDocument()
+      expect(focused()).toBe('Exports both')
     })
 
-    it('toggles the reviewed check of the focused point with x', async () => {
+    it('checks the focused point with Enter or Space, and unchecks a checked one', async () => {
+      render(<ReviewPage />)
+      await screen.findByText('points 1/2 · tests 0/1')
+      await userEvent.keyboard('j{Enter}j ')
+      expect(posts()).toEqual([
+        { method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true } },
+        { method: 'POST', path: '/api/reviewed', body: { id: 'p2', reviewed: false } },
+      ])
+    })
+
+    it('no longer checks a point with x', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
       await userEvent.keyboard('jx')
-      expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true } }])
+      expect(posts()).toEqual([])
     })
 
     it('opens a comment on the focused chunk with c, the cursor in the comment box', async () => {
@@ -236,8 +252,10 @@ describe('ReviewPage', () => {
       await userEvent.keyboard('c')
       await within(card).findByLabelText('Comment')
       await userEvent.click(screen.getByRole('button', { name: /#2 Exports both/ }))
-      await waitFor(() => expect(codeLines(screen.getByRole('region', { name: /^Chunk 1 of 1/ }))).toEqual(['export { a, b }']))
-      expect(screen.queryByLabelText('Comment')).not.toBeInTheDocument()
+      await userEvent.click(within(point('Exports both')).getByRole('button', { name: 'Show point' }))
+      const next = within(point('Exports both')).getByRole('region', { name: /^Chunk 1 of 1/ })
+      await waitFor(() => expect(codeLines(next)).toEqual(['export { a, b }']))
+      expect(within(point('Exports both')).queryByLabelText('Comment')).not.toBeInTheDocument()
     })
 
     it('marks the focused test OK with o and opens its challenge with h', async () => {

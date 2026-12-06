@@ -13,7 +13,7 @@ const SECTION_TITLE = 'mt-5 mb-1.5 px-2 text-xs font-medium tracking-wide text-m
 
 const SHORTCUTS = [
   ['j / k', 'next, previous'],
-  ['x', 'reviewed'],
+  ['Enter / Space', 'reviewed, collapses'],
   ['c', 'comment'],
   ['o', 'OK'],
   ['h', 'challenge'],
@@ -30,7 +30,10 @@ export const stepFocus = (review: Review, focus: ReviewFocus | null, delta: numb
 }
 
 const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
+  target instanceof HTMLInputElement ||
+  target instanceof HTMLTextAreaElement ||
+  target instanceof HTMLSelectElement ||
+  (target instanceof Element && !!target.closest('[role="checkbox"]'))
 
 const Progress = ({ label, done, total }: { label: string; done: number; total: number }) => (
   <div className="grid gap-1">
@@ -46,8 +49,9 @@ const Progress = ({ label, done, total }: { label: string; done: number; total: 
 
 /**
  * The review of the branch the server runs in: a sidebar with progress, ranked points, tests and non-critical files,
- * and the focused entry with its code, threads and peek cards. Keys: j/k next and previous point or test, x reviewed,
- * c comment on the focused chunk, o OK and h challenge on the focused test.
+ * and either every point stacked, the focused one standing out, or the tests, or a file, with peek cards under them.
+ * Keys: j/k next and previous point or test, Enter or Space checks the focused point, c comments on its focused chunk,
+ * o marks the focused test OK and h challenges it.
  */
 export const ReviewPage = () => {
   const { state, reload } = useReview()
@@ -74,7 +78,8 @@ export const ReviewPage = () => {
     const handlers: Record<string, (() => void) | undefined> = {
       j: () => setFocus(stepFocus(review, focus, 1)),
       k: () => setFocus(stepFocus(review, focus, -1)),
-      x: point && (() => act(() => api.setReviewed(point.id, !point.reviewed))),
+      Enter: point && (() => act(() => api.setReviewed(point.id, !point.reviewed))),
+      ' ': point && (() => act(() => api.setReviewed(point.id, !point.reviewed))),
       c: point && (() => setSignal(last => ({ focus: focus!, count: (last?.count ?? 0) + 1 }))),
       o: test && (() => act(() => api.setVerdict(test.id, test.verdict === 'ok' ? 'none' : 'ok'))),
       h: test && (() => setSignal(last => ({ focus: focus!, count: (last?.count ?? 0) + 1 }))),
@@ -100,6 +105,23 @@ export const ReviewPage = () => {
   const focusSignal = signal && signal.focus === focus ? signal.count : undefined
   const counts = { ok: 0, challenged: 0, none: 0 }
   for (const test of review.tests) counts[test.verdict]++
+
+  const peekCards = peeks.length ? (
+    <div className="grid gap-4">
+      {peeks.map(file => (
+        <PeekCard
+          key={file}
+          review={review}
+          file={file}
+          files={files}
+          navigation={navigation}
+          openInEditor={!!workspace?.openInEditor}
+          onClose={() => closePeek(file)}
+          act={act}
+        />
+      ))}
+    </div>
+  ) : null
 
   const entry = (key: string, isActive: boolean, onClick: () => void, label: ReactNode) => (
     <li key={key}>
@@ -210,38 +232,34 @@ export const ReviewPage = () => {
         </nav>
         <main className="flex-1 overflow-y-auto px-6 py-4">
           <div className="grid gap-4">
-            {focusedPoint ? (
-              <ReviewPoint
-                point={focusedPoint}
-                focusedChunk={focus?.chunk}
-                commentSignal={focusSignal}
-                review={review}
-                files={files}
-                navigation={navigation}
-                openInEditor={!!workspace?.openInEditor}
-                act={act}
-              />
-            ) : focus?.kind === 'test' ? (
+            {focus?.kind === 'test' ? (
               <TestList focusedTest={focus.id} challengeSignal={focusSignal} review={review} files={files} navigation={navigation} act={act} />
             ) : focus?.kind === 'file' ? (
               <FileCard review={review} file={focus.id} files={files} navigation={navigation} openInEditor={!!workspace?.openInEditor} act={act} />
-            ) : focus ? (
-              <p className="text-muted-foreground">This entry left the review.</p>
             ) : (
-              <p className="text-muted-foreground">Pick a review point, the tests or a file. Press j to start.</p>
+              <div className="grid gap-24 pb-[50vh]">
+                {focus?.kind === 'point' && !focusedPoint ? <p className="text-muted-foreground">This point left the review.</p> : null}
+                {focus ? null : <p className="text-muted-foreground">Press j to focus the first point.</p>}
+                {rankedPoints(review).map(point => (
+                  <div key={point.id} className="grid gap-4">
+                    <ReviewPoint
+                      point={point}
+                      focused={focusedPoint?.id === point.id}
+                      onFocus={() => setFocus({ kind: 'point', id: point.id })}
+                      focusedChunk={focusedPoint?.id === point.id ? focus?.chunk : undefined}
+                      commentSignal={focusedPoint?.id === point.id ? focusSignal : undefined}
+                      review={review}
+                      files={files}
+                      navigation={navigation}
+                      openInEditor={!!workspace?.openInEditor}
+                      act={act}
+                    />
+                    {focusedPoint?.id === point.id ? peekCards : null}
+                  </div>
+                ))}
+              </div>
             )}
-            {peeks.map(file => (
-              <PeekCard
-                key={file}
-                review={review}
-                file={file}
-                files={files}
-                navigation={navigation}
-                openInEditor={!!workspace?.openInEditor}
-                onClose={() => closePeek(file)}
-                act={act}
-              />
-            ))}
+            {focusedPoint ? null : peekCards}
           </div>
         </main>
       </div>

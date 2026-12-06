@@ -89,6 +89,20 @@ export const useReview = () => {
   return { state, reload }
 }
 
+const fileTexts = new Map<string, Promise<string>>()
+
+/** File text at HEAD, fetched once per path and head commit; a failed fetch is forgotten so a later call retries. */
+const fileText = (path: string, head?: string) => {
+  const key = `${head ?? ''}:${path}`
+  let text = fileTexts.get(key)
+  if (!text) {
+    text = api.file(path)
+    text.catch(() => fileTexts.delete(key))
+    fileTexts.set(key, text)
+  }
+  return text
+}
+
 /** Text of a repo file at HEAD, fetched again when `path` or `head` changes; `undefined` while loading, `''` when missing. */
 export const useFileText = (path: string | undefined, head?: string) => {
   const [text, setText] = useState<string>()
@@ -96,8 +110,7 @@ export const useFileText = (path: string | undefined, head?: string) => {
     setText(undefined)
     if (!path) return
     let isCurrent = true
-    api
-      .file(path)
+    fileText(path, head)
       .then(result => isCurrent && setText(result))
       .catch(() => isCurrent && setText(''))
     return () => {

@@ -94,6 +94,25 @@ describe('ReviewPoint', () => {
     expect(within(card(1)).queryByText('Why log?')).not.toBeInTheDocument()
   })
 
+  it('collapses to its title row once reviewed, and opens again with its chevron', async () => {
+    show({ point: { ...point, reviewed: true } })
+    expect(screen.queryByRole('region', { name: /^Chunk/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('The constant b changes and its caller logs it.')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show point' }))
+    expect(card(1)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Hide point' })).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('fades when not focused, and focuses on press', async () => {
+    const onFocus = vi.fn()
+    show({ focused: false, onFocus })
+    const article = screen.getByRole('article', { name: 'b becomes 3' })
+    expect(article).not.toHaveAttribute('aria-current')
+    expect(article).toHaveClass('opacity-35')
+    await userEvent.click(screen.getByRole('heading', { name: '#1 b becomes 3' }))
+    expect(onFocus).toHaveBeenCalled()
+  })
+
   it('offers to open a chunk in the editor only when the server has one', () => {
     show({ openInEditor: true })
     expect(within(card(1)).getByRole('button', { name: 'Open in editor' })).toBeInTheDocument()
