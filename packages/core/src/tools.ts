@@ -58,7 +58,7 @@ export const createAgentTools = (service: ReviewService) => [
     'set_review_points',
     'Replace the ranked review points. Each is one concern: title, short explanation, ordered chunks across files, a note per chunk. Chunk ranges are head-side lines. ' +
       'Optional diagram (SVG) and walkthrough steps, only when they make the flow clearer.',
-    { points: z.array(ReviewPointFieldsSchema.omit({ id: true, reviewed: true }).superRefine(checkSteps)) },
+    { points: z.array(ReviewPointFieldsSchema.omit({ id: true, reviewed: true, reviewedChunks: true, visualsReviewed: true }).superRefine(checkSteps)) },
     ({ points }) => service.setReviewPoints(points),
   ),
   tool(

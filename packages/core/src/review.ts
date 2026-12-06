@@ -39,6 +39,11 @@ export const ReviewPointFieldsSchema = z.object({
   /** SVG drawn above the chunks; sanitized before display. */
   diagram: z.string().min(1).optional(),
   steps: z.array(StepSchema).optional(),
+  /** Indices of the checked chunks. */
+  reviewedChunks: z.array(z.int().min(0)).optional(),
+  /** Whether the diagram and walkthrough are checked. */
+  visualsReviewed: z.boolean().optional(),
+  /** True once every chunk, and the visuals when there are some, is checked. */
   reviewed: z.boolean(),
 })
 
@@ -194,10 +199,22 @@ const migrateChunkTitles = (input: object) => {
   }
 }
 
+type LegacyPoint = { reviewed?: unknown; reviewedChunks?: unknown; chunks?: unknown }
+
+/** Gives each reviewed point of an older document, checked as a whole, all its items checked. */
+const migrateItemChecks = (input: object) => {
+  if (!('points' in input) || !Array.isArray(input.points)) return input
+  const checked = (point: LegacyPoint) =>
+    point.reviewed === true && point.reviewedChunks === undefined && Array.isArray(point.chunks)
+      ? { ...point, reviewedChunks: point.chunks.map((_, index) => index), visualsReviewed: true }
+      : point
+  return { ...input, points: (input.points as LegacyPoint[]).map(point => (typeof point === 'object' && point !== null ? checked(point) : point)) }
+}
+
 /** Brings an older review document to the current shape; other values pass through. */
 const migrate = (document: unknown) => {
   if (typeof document !== 'object' || document === null) return document
-  return migrateChunkTitles(migrateParts(migrateTests(document)))
+  return migrateItemChecks(migrateChunkTitles(migrateParts(migrateTests(document))))
 }
 
 /**
@@ -214,7 +231,7 @@ export const parseReview = (input: unknown) => {
 
 export class UnknownEntryError extends Error {
   constructor(
-    readonly kind: 'review point' | 'test',
+    readonly kind: 'review point' | 'chunk' | 'test',
     readonly id: string,
   ) {
     super(`No ${kind} ${id}`)
@@ -225,8 +242,50 @@ export class UnknownEntryError extends Error {
 const sameRange = (a: LineRange, b: LineRange) => a.start === b.start && a.end === b.end
 
 /** True when both lists hold the same chunks in the same order. */
-export const sameChunks = (a: readonly Chunk[], b: readonly Chunk[]) =>
-  a.length === b.length && a.every((chunk, index) => chunk.file === b[index].file && sameRange(chunk.range, b[index].range) && chunk.note === b[index].note)
+export const sameChunks = (a: readonly Chunk[], b: readonly Chunk[]) => a.length === b.length && a.every((chunk, index) => sameChunk(chunk, b[index]))
+
+/** True when both chunks show the same lines of the same file with the same note. */
+export const sameChunk = (a: Chunk, b: Chunk) => a.file === b.file && sameRange(a.range, b.range) && a.note === b.note
+
+type PointItems = Pick<ReviewPoint, 'chunks' | 'diagram' | 'steps' | 'reviewedChunks' | 'visualsReviewed'>
+
+/** Whether the point has a diagram or walkthrough to check. */
+export const hasVisuals = (point: Pick<ReviewPoint, 'diagram' | 'steps'>) => !!point.diagram || !!point.steps?.length
+
+/** Whether chunk `index` of the point is checked. */
+export const isChunkReviewed = (point: Pick<ReviewPoint, 'reviewedChunks'>, index: number) => point.reviewedChunks?.includes(index) ?? false
+
+/** The point with its item checks tidied and `reviewed` set: every chunk checked, and the visuals when there are some. */
+export const withReviewState = <Point extends PointItems>(point: Point) => {
+  const reviewedChunks = point.chunks.flatMap((_, index) => (isChunkReviewed(point, index) ? [index] : []))
+  const visualsReviewed = hasVisuals(point) ? !!point.visualsReviewed : undefined
+  const reviewed = reviewedChunks.length === point.chunks.length && (visualsReviewed ?? true)
+  return { ...point, reviewedChunks, visualsReviewed, reviewed }
+}
+
+/** Checks or unchecks every chunk and the visuals of the point. */
+export const setPointReviewed = <Point extends PointItems>(point: Point, reviewed: boolean) =>
+  withReviewState({ ...point, reviewedChunks: reviewed ? point.chunks.map((_, index) => index) : [], visualsReviewed: reviewed })
+
+/** Checks or unchecks one chunk of the point. */
+export const setChunkReviewed = <Point extends PointItems>(point: Point, index: number, reviewed: boolean) =>
+  withReviewState({ ...point, reviewedChunks: reviewed ? [...(point.reviewedChunks ?? []), index] : (point.reviewedChunks ?? []).filter(other => other !== index) })
+
+/** Checks or unchecks the diagram and walkthrough of the point. */
+export const setVisualsReviewed = <Point extends PointItems>(point: Point, reviewed: boolean) => withReviewState({ ...point, visualsReviewed: reviewed })
+
+const sameVisuals = (a: Pick<ReviewPoint, 'diagram' | 'steps'>, b: Pick<ReviewPoint, 'diagram' | 'steps'>) =>
+  a.diagram === b.diagram && JSON.stringify(a.steps ?? []) === JSON.stringify(b.steps ?? [])
+
+/** `next` keeping the checks of `previous` that still hold: a chunk identical to a checked one stays checked, unchanged visuals stay checked. */
+export const carryChecks = <Point extends Omit<PointItems, 'reviewedChunks' | 'visualsReviewed'>>(previous: PointItems | undefined, next: Point) =>
+  withReviewState({
+    ...next,
+    reviewedChunks: next.chunks.flatMap((chunk, index) =>
+      previous?.chunks.some((old, oldIndex) => isChunkReviewed(previous, oldIndex) && sameChunk(old, chunk)) ? [index] : [],
+    ),
+    visualsReviewed: !!previous?.visualsReviewed && sameVisuals(previous, next),
+  })
 
 const applyChanges = <Entry extends { id: string }, Change extends { id: string }>(
   kind: UnknownEntryError['kind'],
@@ -249,22 +308,27 @@ const applyChanges = <Entry extends { id: string }, Change extends { id: string 
 }
 
 /**
- * Updates review points after a fix. A point whose chunks change loses its "reviewed" check.
+ * Updates review points after a fix. Changed chunks lose their check, and so do the visuals when the diagram or steps change.
  * Throws `UnknownEntryError` on an unknown id, leaving the review unchanged.
  */
 export const updateReviewPoints = (
   review: Review,
   changes: { id: string; title?: string; explanation?: string; chunks?: Chunk[]; diagram?: string; steps?: Step[] }[],
-) => ({
-  ...review,
-  points: applyChanges(
-    'review point',
-    review.points,
-    changes,
-    (point, change) => change.chunks !== undefined && !sameChunks(point.chunks, change.chunks),
-    point => ({ ...point, reviewed: false }),
-  ),
-})
+) => {
+  const byId = new Map(changes.map(change => [change.id, change]))
+  for (const id of byId.keys()) {
+    if (!review.points.some(point => point.id === id)) throw new UnknownEntryError('review point', id)
+  }
+  return {
+    ...review,
+    points: review.points.map(point => {
+      const change = byId.get(point.id)
+      if (!change) return point
+      const defined = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined))
+      return carryChecks(point, { ...point, ...defined })
+    }),
+  }
+}
 
 /**
  * Updates tests after a fix. A test whose range, title or summary changes gets its verdict reset to `none`.

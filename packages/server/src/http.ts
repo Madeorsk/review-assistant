@@ -34,7 +34,8 @@ const TextBody = z.object({ text: z.string().min(1) })
 const OptionalTextBody = z.object({ text: z.string().min(1).optional() })
 const ApplyNowBody = z.object({ applyNow: z.boolean() })
 const OpenBody = z.object({ file: z.string().min(1), line: z.int().min(1) })
-const ReviewedBody = z.object({ id: z.string().min(1), reviewed: z.boolean() })
+/** A whole point, or with `chunk` one of its chunks, or with `visuals` its diagram and walkthrough. */
+const ReviewedBody = z.object({ id: z.string().min(1), reviewed: z.boolean(), chunk: z.int().min(0).optional(), visuals: z.literal(true).optional() })
 const VerdictBody = z.object({ verdict: z.enum(['none', 'ok']) })
 const ChallengeBody = z.object({ kind: z.enum(['live', 'batched']), applyNow: z.boolean().optional(), text: z.string().min(1) })
 
@@ -159,8 +160,10 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
       return send(response, 200, { ok: true })
     }
     if (route === 'POST /api/reviewed') {
-      const { id, reviewed } = parse(ReviewedBody, await readJson(request))
-      await service.user.setReviewed(id, reviewed)
+      const { id, reviewed, chunk, visuals } = parse(ReviewedBody, await readJson(request))
+      if (chunk !== undefined) await service.user.setChunkReviewed(id, chunk, reviewed)
+      else if (visuals) await service.user.setVisualsReviewed(id, reviewed)
+      else await service.user.setReviewed(id, reviewed)
       return send(response, 200, { ok: true })
     }
     if (request.method === 'POST' && test) {

@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { InvalidReviewError, parseReview, UnknownEntryError, updateReviewPoints, updateTests } from './review.ts'
+import {
+  carryChecks,
+  InvalidReviewError,
+  isChunkReviewed,
+  parseReview,
+  setChunkReviewed,
+  setPointReviewed,
+  setVisualsReviewed,
+  UnknownEntryError,
+  updateReviewPoints,
+  updateTests,
+} from './review.ts'
 import { aReview, aReviewPoint, aTest, aThread } from './testing/fixtures.ts'
 
 const failingPath = (input: unknown) => {
@@ -67,6 +78,8 @@ describe('parseReview', () => {
         title: 'verifyToken',
         explanation: 'Checks session tokens',
         chunks: [{ title: 'auth.ts', file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks session tokens' }],
+        reviewedChunks: [0],
+        visualsReviewed: true,
         reviewed: true,
       },
       {
@@ -129,15 +142,24 @@ describe('parseReview', () => {
 
 describe('updateReviewPoints', () => {
   const chunk = { title: 'Chunk title', file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks session tokens' }
+  const other = { ...chunk, title: 'Other', range: { start: 30, end: 31 } }
   const review = aReview({
-    points: [aReviewPoint({ id: 'a', chunks: [chunk], reviewed: true }), aReviewPoint({ id: 'b', chunks: [chunk], reviewed: true })],
+    points: [
+      setPointReviewed(aReviewPoint({ id: 'a', chunks: [chunk, other] }), true),
+      setPointReviewed(aReviewPoint({ id: 'b', chunks: [chunk], diagram: '<svg/>' }), true),
+    ],
   })
 
-  it('unchecks a point whose chunks change', () => {
-    const chunks = [{ ...chunk, range: { start: 12, end: 22 } }]
-    const [moved, other] = updateReviewPoints(review, [{ id: 'a', chunks }]).points
-    expect(moved).toMatchObject({ chunks, reviewed: false })
-    expect(other.reviewed).toBe(true)
+  it('unchecks only the chunks a fix changed, and with them the point', () => {
+    const chunks = [{ ...chunk, range: { start: 12, end: 22 } }, other]
+    const [moved, untouched] = updateReviewPoints(review, [{ id: 'a', chunks }]).points
+    expect(moved).toMatchObject({ chunks, reviewedChunks: [1], reviewed: false })
+    expect(untouched.reviewed).toBe(true)
+  })
+
+  it('unchecks the visuals when the diagram changes', () => {
+    const [, changed] = updateReviewPoints(review, [{ id: 'b', diagram: '<svg viewBox="0 0 1 1"/>' }]).points
+    expect(changed).toMatchObject({ reviewedChunks: [0], visualsReviewed: false, reviewed: false })
   })
 
   it('keeps the check when only the title or explanation changes, or chunks are given unchanged', () => {
@@ -150,6 +172,46 @@ describe('updateReviewPoints', () => {
 
   it('rejects an unknown point', () => {
     expect(() => updateReviewPoints(review, [{ id: 'nope', title: 'x' }])).toThrow(UnknownEntryError)
+  })
+})
+
+describe('item checks', () => {
+  const chunks = [
+    { title: 'One', file: 'a.ts', range: { start: 1, end: 2 }, note: 'n' },
+    { title: 'Two', file: 'a.ts', range: { start: 5, end: 6 }, note: 'n' },
+  ]
+
+  it('reviews a point once all its chunks are checked', () => {
+    const point = aReviewPoint({ chunks })
+    const half = setChunkReviewed(point, 0, true)
+    expect(half).toMatchObject({ reviewedChunks: [0], reviewed: false })
+    expect(isChunkReviewed(half, 0)).toBe(true)
+    expect(setChunkReviewed(half, 1, true).reviewed).toBe(true)
+    expect(setChunkReviewed(setChunkReviewed(half, 1, true), 0, false)).toMatchObject({ reviewedChunks: [1], reviewed: false })
+  })
+
+  it('needs the diagram and walkthrough checked too when the point has them', () => {
+    const point = setChunkReviewed(setChunkReviewed(aReviewPoint({ chunks, diagram: '<svg/>' }), 0, true), 1, true)
+    expect(point.reviewed).toBe(false)
+    expect(setVisualsReviewed(point, true).reviewed).toBe(true)
+  })
+
+  it('checks or unchecks every item at once with the point', () => {
+    const all = setPointReviewed(aReviewPoint({ chunks, steps: [{ text: 't', chunk: 0, lines: { start: 1, end: 1 } }] }), true)
+    expect(all).toMatchObject({ reviewedChunks: [0, 1], visualsReviewed: true, reviewed: true })
+    expect(setPointReviewed(all, false)).toMatchObject({ reviewedChunks: [], visualsReviewed: false, reviewed: false })
+  })
+
+  it('keeps the checks of identical chunks and unchanged visuals when a point is set again', () => {
+    const previous = setPointReviewed(aReviewPoint({ chunks, diagram: '<svg/>' }), true)
+    const next = carryChecks(previous, { ...previous, chunks: [chunks[1], { ...chunks[0], note: 'reworded' }] })
+    expect(next).toMatchObject({ reviewedChunks: [0], visualsReviewed: true, reviewed: false })
+    expect(carryChecks(previous, { ...previous, diagram: '<svg id="new"/>' })).toMatchObject({ visualsReviewed: false, reviewed: false })
+  })
+
+  it('gives each reviewed point of an older document all its items checked', () => {
+    const { reviewedChunks: _, visualsReviewed: __, ...legacy } = aReviewPoint({ chunks, reviewed: true })
+    expect(parseReview({ ...aReview(), points: [legacy] }).points[0]).toMatchObject({ reviewedChunks: [0, 1], reviewed: true })
   })
 })
 

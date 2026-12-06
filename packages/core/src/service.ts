@@ -1,6 +1,21 @@
 import { submitBatch } from './batch.ts'
 import type { GitReader } from './git.ts'
-import { sameChunks, UnknownEntryError, updateReviewPoints, updateTests, type Anchor, type LineRange, type Review, type ReviewPoint, type TestEntry, type Thread, type Verdict } from './review.ts'
+import {
+  carryChecks,
+  setChunkReviewed,
+  setPointReviewed,
+  setVisualsReviewed,
+  UnknownEntryError,
+  updateReviewPoints,
+  updateTests,
+  type Anchor,
+  type LineRange,
+  type Review,
+  type ReviewPoint,
+  type TestEntry,
+  type Thread,
+  type Verdict,
+} from './review.ts'
 import { ReviewNotFoundError, type ReviewStore } from './store.ts'
 import * as threads from './thread.ts'
 
@@ -13,7 +28,7 @@ export type ServiceDeps = {
   newId: () => string
 }
 
-type PointInput = Omit<ReviewPoint, 'id' | 'reviewed'>
+type PointInput = Omit<ReviewPoint, 'id' | 'reviewed' | 'reviewedChunks' | 'visualsReviewed'>
 type TestInput = Omit<TestEntry, 'id' | 'verdict'>
 
 const sameRange = (a: LineRange, b: LineRange) => a.start === b.start && a.end === b.end
@@ -49,16 +64,22 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
 
   /**
    * Replaces the review points. A point with the title of an existing one keeps its id,
-   * and keeps its check only when its chunks are unchanged.
+   * its chunks identical to checked ones stay checked, and unchanged visuals stay checked.
    */
   const setReviewPoints = (points: PointInput[]) =>
     update(review => ({
       ...review,
       points: points.map(point => {
         const kept = review.points.find(old => old.title === point.title)
-        return { ...point, id: kept?.id ?? newId(), reviewed: !!kept?.reviewed && sameChunks(kept.chunks, point.chunks) }
+        return carryChecks(kept, { ...point, id: kept?.id ?? newId() })
       }),
     }))
+
+  const onPoint = (pointId: string, change: (point: ReviewPoint) => ReviewPoint) =>
+    update(review => {
+      if (!review.points.some(point => point.id === pointId)) throw new UnknownEntryError('review point', pointId)
+      return { ...review, points: review.points.map(point => (point.id === pointId ? change(point) : point)) }
+    })
 
   /** Replaces the tests. A test identical in file, range, title and summary to an existing one keeps its id and verdict. */
   const setTests = (tests: TestInput[]) =>
@@ -153,12 +174,16 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     solve: (threadId: string, text?: string) =>
       onThread(threadId, thread => threads.solve(thread, text ? { ...message(text), author: 'user' } : undefined)),
     /** Checks or unchecks a review point as reviewed. */
-    setReviewed: (pointId: string, reviewed: boolean) =>
-      update(review => {
-        if (!review.points.some(point => point.id === pointId)) throw new UnknownEntryError('review point', pointId)
-        return { ...review, points: review.points.map(point => (point.id === pointId ? { ...point, reviewed } : point)) }
+    setReviewed: (pointId: string, reviewed: boolean) => onPoint(pointId, point => setPointReviewed(point, reviewed)),
+    /** Checks or unchecks one chunk of a point; the point is reviewed once all its items are. */
+    setChunkReviewed: (pointId: string, chunk: number, reviewed: boolean) =>
+      onPoint(pointId, point => {
+        if (!point.chunks[chunk]) throw new UnknownEntryError('chunk', `${pointId}/${chunk}`)
+        return setChunkReviewed(point, chunk, reviewed)
       }),
-    /** Submits every validated batched thread as one batch. Returns the review and the batch. */
+    /** Checks or unchecks the diagram and walkthrough of a point. */
+    setVisualsReviewed: (pointId: string, reviewed: boolean) => onPoint(pointId, point => setVisualsReviewed(point, reviewed)),
+    /** Sends every batched comment at once. Returns the review and the batch. */
     submitBatch: async () => {
       const id = newId()
       const review = await update(review => submitBatch(review, { id, at: now() }).review)

@@ -84,6 +84,22 @@ describe('review service user actions', () => {
     ])
   })
 
+  it('checks chunks one by one, the point once all are, and refuses an unknown chunk', async () => {
+    const { service } = setupService()
+    await service.start()
+    const chunks = [
+      { title: 'One', file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' },
+      { title: 'Two', file: 'a.ts', range: { start: 2, end: 2 }, note: 'n' },
+    ]
+    await service.setReviewPoints([{ rank: 1, title: 'P', explanation: 'e', chunks }])
+    const [{ id }] = (await service.read())!.points
+    await service.user.setChunkReviewed(id, 1, true)
+    expect((await service.read())!.points[0]).toMatchObject({ reviewedChunks: [1], reviewed: false })
+    await service.user.setChunkReviewed(id, 0, true)
+    expect((await service.read())!.points[0].reviewed).toBe(true)
+    await expect(service.user.setChunkReviewed(id, 2, true)).rejects.toBeInstanceOf(UnknownEntryError)
+  })
+
   it('refuses to check an unknown point', async () => {
     const { service } = setupService()
     await service.start()

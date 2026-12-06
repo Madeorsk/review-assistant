@@ -137,6 +137,17 @@ describe('HTTP API', () => {
     expect((await service.read())!.points[0].reviewed).toBe(true)
   })
 
+  it('checks one chunk, or the visuals, of a review point', async () => {
+    const { call, service } = await setup()
+    await service.start()
+    const chunk = { title: 'One', file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' }
+    await service.setReviewPoints([{ rank: 1, title: 't', explanation: 'e', chunks: [chunk, { ...chunk, title: 'Two' }], diagram: '<svg/>' }])
+    const [{ id }] = (await service.read())!.points
+    expect((await call('/api/reviewed', { method: 'POST', body: { id, reviewed: true, chunk: 1 } })).status).toBe(200)
+    expect((await call('/api/reviewed', { method: 'POST', body: { id, reviewed: true, visuals: true } })).status).toBe(200)
+    expect((await service.read())!.points[0]).toMatchObject({ reviewedChunks: [1], visualsReviewed: true, reviewed: false })
+  })
+
   it('submits the batched comments, or 409 when none waits', async () => {
     const { call, service } = await setup()
     await service.start()
