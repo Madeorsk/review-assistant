@@ -5,7 +5,7 @@ import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutt
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/utils'
-import { blockSlots, codeViewTheme, gitDiff, hiddenAround, hiddenLines, selectedLines, setBlocks } from './code-extensions.ts'
+import { blockSlots, codeViewTheme, gitDiff, hiddenAround, hiddenLines, popoverSlot, selectedLines, setBlocks, setPopover } from './code-extensions.ts'
 import { CODE_THEMES, useCodeSettings } from './code-settings.ts'
 
 /** A React block drawn under a head line, e.g. a thread or a comment composer. */
@@ -22,8 +22,11 @@ type Props = {
   range?: LineRange
   /** Lines selected for a comment. Setting other lines selects them in the view and scrolls to them; `undefined` clears the selection. */
   selection?: LineRange
-  onSelectionChange: (selection: LineRange | undefined) => void
+  /** `byPointer` is true for a selection made with the mouse, reported when the button is released. */
+  onSelectionChange: (selection: LineRange | undefined, byPointer: boolean) => void
   blocks?: readonly CodeBlock[]
+  /** Floats over the code under its line without moving any line, e.g. a comment composer. Escape calls `onClose`. */
+  popover?: { line: number; node: ReactNode; onClose: () => void }
   /** Classes of the outer box, e.g. a max height: the code scrolls inside it. */
   className?: string
   /** Called with the editor once created, and with `undefined` once destroyed. */
@@ -44,10 +47,11 @@ const languageFor = (path: string) => {
 
 /**
  * Read-only code of a HEAD file with line numbers and wrapped lines, git's added and removed lines,
- * hidden lines around `range`, line selection reported through `onSelectionChange`, and `blocks` under their lines.
+ * hidden lines around `range`, line selection reported through `onSelectionChange` once the mouse is released,
+ * `blocks` under their lines and a floating `popover`.
  * Theme and size follow the shared code settings.
  */
-export const CodeView = ({ path, text, hunks, range, selection, onSelectionChange, blocks = NO_BLOCKS, extensions = NO_EXTENSIONS, onView, className }: Props) => {
+export const CodeView = ({ path, text, hunks, range, selection, onSelectionChange, blocks = NO_BLOCKS, popover, extensions = NO_EXTENSIONS, onView, className }: Props) => {
   const host = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<EditorView>()
   const [containers] = useState(() => new Map<string, HTMLElement>())
@@ -58,6 +62,14 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
   const onViewRef = useRef(onView)
   onViewRef.current = onView
   const hunksKey = JSON.stringify(hunks)
+  const isDragging = useRef(false)
+  const [popoverBox] = useState(() => {
+    const element = document.createElement('div')
+    element.className = 'cm-comment-popover'
+    return element
+  })
+  const onPopoverClose = useRef(popover?.onClose)
+  onPopoverClose.current = popover?.onClose
 
   const container = (key: string) => {
     let element = containers.get(key)
@@ -85,18 +97,36 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
         gitDiff(hunks),
         hiddenLines(hiddenAround(text.split('\n').length, range)),
         blockSlots(container),
+        popoverSlot(popoverBox),
+        EditorView.domEventHandlers({
+          mousedown: event => {
+            if (event.button === 0) isDragging.current = true
+            return false
+          },
+        }),
         EditorView.updateListener.of(update => {
-          if (update.selectionSet && update.transactions.some(transaction => transaction.isUserEvent('select'))) {
-            onSelection.current(selectedLines(update.state))
-          }
+          if (isDragging.current || !update.selectionSet) return
+          if (update.transactions.some(transaction => transaction.isUserEvent('select'))) onSelection.current(selectedLines(update.state), false)
         }),
         extensions,
       ],
     })
     const created = new EditorView({ state, parent: host.current! })
+    const endDrag = () => {
+      if (!isDragging.current) return
+      isDragging.current = false
+      onSelection.current(selectedLines(created.state), true)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onPopoverClose.current?.()
+    }
+    window.addEventListener('mouseup', endDrag)
+    popoverBox.addEventListener('keydown', closeOnEscape)
     setView(created)
     onViewRef.current?.(created)
     return () => {
+      window.removeEventListener('mouseup', endDrag)
+      popoverBox.removeEventListener('keydown', closeOnEscape)
       onViewRef.current?.(undefined)
       created.destroy()
       setView(undefined)
@@ -111,6 +141,11 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
   useEffect(() => {
     view?.dispatch({ effects: setBlocks.of(blocks.map(({ key, line }) => ({ key, line }))) })
   }, [view, slotKeys])
+
+  const popoverLine = popover?.line ?? null
+  useEffect(() => {
+    view?.dispatch({ effects: setPopover.of(popoverLine) })
+  }, [view, popoverLine])
 
   useEffect(() => {
     if (!view) return
@@ -134,6 +169,7 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
     <div className={cn('overflow-hidden rounded-lg border [&_.cm-editor]:max-h-[inherit] [&_.cm-scroller]:overflow-auto', className)} style={{ '--code-size': `${settings.size}px` } as CSSProperties}>
       <div ref={host} aria-label={`Code of ${path}`} role="region" />
       {view ? blocks.map(block => createPortal(block.node, container(block.key), block.key)) : null}
+      {view && popover ? createPortal(popover.node, popoverBox) : null}
     </div>
   )
 }

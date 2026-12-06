@@ -26,7 +26,7 @@ type Props = {
 
 const overlaps = (a: LineRange, b: LineRange) => a.start <= b.end && a.end >= b.start
 
-/** A code view where selected lines open a comment composer and threads show under the lines they are anchored on. */
+/** A code view where selected lines open a floating comment composer and threads show under the lines they are anchored on. */
 export const CommentableCode = ({ review, file, text, hunks, range, extensions, onView, className, act, commentSignal }: Props) => {
   const [selection, setSelection] = useState<LineRange>()
   const [focusComposer, setFocusComposer] = useState(false)
@@ -58,26 +58,24 @@ export const CommentableCode = ({ review, file, text, hunks, range, extensions, 
       ),
     }
   })
-  if (selection) {
-    blocks.push({
-      key: 'composer',
-      line: selection.end,
-      node: (
-        <div className="px-3 font-sans">
-          <Composer
-            rangeLabel={`${file}:${selection.start}-${selection.end}`}
-            autoFocus={focusComposer}
-            onSubmit={comment =>
-              act(async () => {
-                const snippet = lines.slice(selection.start - 1, selection.end).join('\n')
-                await api.comment({ anchor: { file, range: selection, snippet }, ...comment })
-                setSelection(undefined)
-              })
-            }
-          />
-        </div>
-      ),
-    })
+  const popover = selection && {
+    line: selection.end,
+    onClose: () => setSelection(undefined),
+    node: (
+      <div className="font-sans shadow-2xl">
+        <Composer
+          rangeLabel={`${file}:${selection.start}-${selection.end}`}
+          autoFocus={focusComposer}
+          onSubmit={comment =>
+            act(async () => {
+              const snippet = lines.slice(selection.start - 1, selection.end).join('\n')
+              await api.comment({ anchor: { file, range: selection, snippet }, ...comment })
+              setSelection(undefined)
+            })
+          }
+        />
+      </div>
+    ),
   }
 
   return (
@@ -87,11 +85,12 @@ export const CommentableCode = ({ review, file, text, hunks, range, extensions, 
       hunks={hunks}
       range={range}
       selection={selection}
-      onSelectionChange={next => {
+      onSelectionChange={(next, byPointer) => {
         setSelection(next)
-        setFocusComposer(false)
+        setFocusComposer(byPointer && !!next)
       }}
       blocks={blocks}
+      popover={popover}
       extensions={extensions}
       onView={onView}
       className={className}

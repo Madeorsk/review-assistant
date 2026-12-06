@@ -1,5 +1,6 @@
 import { parseDiff, type Review, type ReviewPoint as Point } from '@review-assistant/core'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { EditorView } from '@codemirror/view'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReviewPoint } from './ReviewPoint.tsx'
@@ -111,6 +112,23 @@ describe('ReviewPoint', () => {
     expect(article).toHaveClass('opacity-35')
     await userEvent.click(screen.getByRole('heading', { name: '#1 b becomes 3' }))
     expect(onFocus).toHaveBeenCalled()
+  })
+
+  it('floats the comment box over the code without moving any line, and closes it on Escape', async () => {
+    show({ point: { ...point, chunks: [{ file: 'src/a.ts', range: { start: 1, end: 5 }, note: 'All' }] } })
+    const chunk = screen.getByRole('region', { name: /^Chunk 1 of 1/ })
+    await waitFor(() => expect(chunk.querySelectorAll('.cm-line')).toHaveLength(5))
+    const view = EditorView.findFromDOM(chunk.querySelector('.cm-editor') as HTMLElement)!
+    act(() => view.dispatch({ selection: { anchor: view.state.doc.line(2).from, head: view.state.doc.line(2).to }, userEvent: 'select' }))
+
+    const box = await within(chunk).findByLabelText('Comment')
+    expect(chunk.querySelector('.cm-content')).not.toContainElement(box)
+    expect(box.closest('.cm-tooltip')).not.toBeNull()
+    const lines = [...chunk.querySelectorAll('.cm-line')]
+    expect(lines[1].nextElementSibling).toBe(lines[2])
+
+    fireEvent.keyDown(box, { key: 'Escape' })
+    await waitFor(() => expect(within(chunk).queryByLabelText('Comment')).not.toBeInTheDocument())
   })
 
   it('offers to open a chunk in the editor only when the server has one', () => {

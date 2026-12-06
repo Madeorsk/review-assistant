@@ -1,6 +1,6 @@
 import type { DiffHunk, LineRange } from '@review-assistant/core'
 import { RangeSetBuilder, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state'
-import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
+import { Decoration, EditorView, showTooltip, WidgetType, type DecorationSet } from '@codemirror/view'
 
 /** Deleted base lines drawn together, before head line `before`, or after head line `after` at the end of a hunk. */
 export type DeletedRun = { before?: number; after?: number; lines: { oldLine: number; text: string }[] }
@@ -182,6 +182,25 @@ export const blockSlots = (container: (key: string) => HTMLElement) =>
     provide: field => EditorView.decorations.from(field),
   })
 
+/** Floats the popover under head line `line`, or hides it with `null`. */
+export const setPopover = StateEffect.define<number | null>()
+
+/**
+ * A popover floating over the code under a line, filled by `container`, where a React portal renders.
+ * It overlays the following lines without moving them.
+ */
+export const popoverSlot = (container: HTMLElement) =>
+  StateField.define<number | null>({
+    create: () => null,
+    update: (line, transaction) => transaction.effects.reduce((next, effect) => (effect.is(setPopover) ? effect.value : next), line),
+    provide: field =>
+      showTooltip.compute([field], state => {
+        const line = state.field(field)
+        if (line === null || line > state.doc.lines) return null
+        return { pos: state.doc.line(line).from, above: false, strictSide: true, arrow: false, create: () => ({ dom: container }) }
+      }),
+  })
+
 /** Lines covered by the main selection, `undefined` when it is empty. */
 export const selectedLines = (state: EditorState): LineRange | undefined => {
   const { from, to, empty } = state.selection.main
@@ -212,5 +231,6 @@ export const codeViewTheme = EditorView.baseTheme({
   '.cm-added-line': { background: 'rgba(34, 197, 94, 0.14)', boxShadow: 'inset 3px 0 rgb(34, 197, 94)' },
   '.cm-deleted-lines': { background: 'rgba(244, 63, 94, 0.14)', boxShadow: 'inset 3px 0 rgb(244, 63, 94)', whiteSpace: 'pre-wrap' },
   '.cm-deleted-line': { display: 'flex', gap: '12px', padding: '0 6px' },
+  '.cm-tooltip.cm-comment-popover': { background: 'transparent', border: 'none', padding: '0', width: 'min(40rem, 90vw)' },
   '.cm-deleted-number': { minWidth: '2.5em', textAlign: 'right', opacity: '0.6', userSelect: 'none' },
 })

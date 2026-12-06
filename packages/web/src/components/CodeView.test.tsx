@@ -81,6 +81,16 @@ describe('CodeView', () => {
     expect(screen.getByLabelText('selection')).toHaveTextContent('none')
   })
 
+  it('reports a mouse selection only once the button is released', () => {
+    render(<Harness />)
+    const view = editor()
+    fireEvent.mouseDown(view.contentDOM, { button: 0 })
+    act(() => view.dispatch({ selection: { anchor: view.state.doc.line(2).from, head: view.state.doc.line(3).to }, userEvent: 'select.pointer' }))
+    expect(screen.getByLabelText('selection')).toHaveTextContent('none')
+    act(() => void fireEvent.mouseUp(window))
+    expect(screen.getByLabelText('selection')).toHaveTextContent('2-3')
+  })
+
   it('reports no lines for a collapsed cursor', () => {
     render(<Harness />)
     const view = editor()
