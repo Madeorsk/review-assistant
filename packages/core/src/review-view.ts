@@ -67,6 +67,28 @@ export const linesFor = (files: readonly DiffFile[], target: FocusTarget, fileTe
   return all.slice(start - 1, end).map((text, index) => ({ kind: 'context', text, line: start + index }))
 }
 
+/**
+ * Lines of a chunk only: the head lines inside its range from the diff, with deleted lines falling between them,
+ * or the range from `fileText` when no hunk meets it. Never a whole file.
+ */
+export const chunkLines = (files: readonly DiffFile[], chunk: Pick<Chunk, 'file' | 'range'>, fileText?: string): CodeLine[] => {
+  const file = files.find(candidate => candidate.path === chunk.file)
+  const hunks = file ? hunksOverlapping(file, chunk.range) : []
+  const inRange = (line: number) => line >= chunk.range.start && line <= chunk.range.end
+  if (hunks.length) {
+    const lines = hunks.flatMap(hunkLines)
+    return lines.filter((line, index) => {
+      if (line.line !== undefined) return inRange(line.line)
+      const next = lines.slice(index).find(candidate => candidate.line !== undefined)?.line
+      const previous = lines.slice(0, index).findLast(candidate => candidate.line !== undefined)?.line
+      return next !== undefined ? inRange(next) : previous !== undefined && inRange(previous)
+    })
+  }
+  if (fileText === undefined) return []
+  const all = fileText.split('\n')
+  return all.slice(chunk.range.start - 1, Math.min(all.length, chunk.range.end)).map((text, index) => ({ kind: 'context', text, line: chunk.range.start + index }))
+}
+
 /** Threads anchored in the target's file and meeting its range, plus, for a test, the threads challenging it. */
 export const threadsFor = (review: Review, target: FocusTarget) =>
   review.threads.filter(({ anchor }) => {

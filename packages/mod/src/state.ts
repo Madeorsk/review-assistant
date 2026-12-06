@@ -4,7 +4,7 @@ import type { PaneView } from '../plugin/types/index.d.ts'
 export const paneView = atom(
   { plugin: 'review-assistant', key: 'view' } as const,
   { focus: null, selection: null, composer: null, showNonCritical: false } as PaneView,
-  { shape: 'view-2' },
+  { shape: 'view-3' },
 )
 
 /** Bumped whenever the review file may have changed, so the pane redraws. */

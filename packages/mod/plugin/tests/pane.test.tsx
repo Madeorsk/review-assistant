@@ -49,28 +49,50 @@ describe('review pane', () => {
       await ui.unmount()
     })
 
-    test(`lists ranked points with their chunks, tests, progress and collapsed non-critical files, on ${surface}`, async ($, on) => {
+    test(`lists ranked points, tests with verdicts, progress and collapsed non-critical files, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review())
       const ui = await $.ui.mount({ ...PANE, surface })
 
       expect(await ui.find({ type: 'Text', text: 'points 0/1 · tests 1/1' })).toBeDefined()
-      expect(await ui.find({ type: 'Text', text: '☐ #1 Uppercase' })).toBeDefined()
-      expect((await ui.find({ key: 'point:p1:0' }))?.text).toContain('src/a.ts:2-2')
+      expect((await ui.find({ key: 'point:p1' }))?.text).toContain('☐ #1 Uppercase')
       expect((await ui.find({ key: 'test:t1' }))?.text).toContain('✓ uppercases two')
-      expect(await ui.find({ key: 'file:README.md' })).toBeUndefined()
+      expect(await ui.find({ text: 'README.md' })).toBeUndefined()
 
       await ui.press({ key: 'non-critical' })
-      expect(await ui.find({ key: 'file:README.md' })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: 'README.md' })).toBeDefined()
+      expect(await ui.find({ type: 'Button', text: 'README.md' })).toBeUndefined()
       await ui.unmount()
     })
 
-    test(`checks the point of a focused chunk as reviewed, on ${surface}`, async ($, on) => {
+    test(`shows a point with its chunks only, one at a time, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      const chunks = [
+        { file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' },
+        { file: 'src/a.test.ts', range: { start: 2, end: 2 }, note: 'Pins it' },
+      ]
+      files.set(REVIEW_PATH, review({ points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'Two becomes TWO.', chunks, reviewed: false }] }))
+      const ui = await $.ui.mount({ ...PANE, surface })
+
+      await ui.press({ key: 'point:p1' })
+      expect(await ui.find({ type: 'Text', text: 'Two becomes TWO.' })).toBeDefined()
+      expect((await ui.find({ key: 'chunk:1' }))?.text).toContain('2/2 src/a.test.ts:2-2')
+      expect(await ui.find({ key: 'line:2' })).toBeDefined()
+      expect(await ui.find({ key: 'line:1' })).toBeUndefined()
+      expect(await ui.find({ key: 'line:3' })).toBeUndefined()
+
+      await ui.press({ key: 'next-chunk' })
+      expect(await ui.find({ type: 'Code', text: /expect\(upper\("two"\)\)/ })).toBeDefined()
+      expect(await ui.find({ type: 'Code', text: /^TWO$/ })).toBeUndefined()
+      await ui.unmount()
+    })
+
+    test(`checks a focused point as reviewed, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review())
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'point:p1:0' })
+      await ui.press({ key: 'point:p1' })
       expect(await ui.find({ key: 'line:2' })).toBeDefined()
       await ui.press({ key: 'reviewed' })
 
@@ -92,12 +114,30 @@ describe('review pane', () => {
       await ui.unmount()
     })
 
+    test(`challenges a focused test in a thread on it, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review())
+      const ui = await $.ui.mount({ ...PANE, surface })
+
+      await ui.press({ key: 'test:t1' })
+      await ui.press({ key: 'challenge' })
+      await ui.press({ key: 'composer:kind' })
+      await ui.input({ key: 'composer:text', text: 'Passes with any casing.' })
+
+      const { tests, threads } = saved(files)
+      expect(tests[0].verdict).toBe('challenged')
+      expect(threads[0]).toMatchObject({ anchor: { testId: 't1' }, kind: 'batched', messages: [{ text: 'Passes with any casing.' }] })
+      expect((await ui.find({ key: 'challenge' }))?.text).toBe('⚑ Challenged')
+      expect((await ui.find({ type: 'Text', text: /test: uppercases two/ }))?.text).toBeDefined()
+      await ui.unmount()
+    })
+
     test(`opens a live thread on the selected lines, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review())
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'point:p1:0' })
+      await ui.press({ key: 'point:p1' })
       await ui.press({ key: 'line:2' })
       await ui.press({ key: 'comment' })
       await ui.input({ key: 'composer:text', text: 'Why uppercase?' })
@@ -114,7 +154,7 @@ describe('review pane', () => {
       files.set(REVIEW_PATH, review())
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'point:p1:0' })
+      await ui.press({ key: 'point:p1' })
       await ui.press({ key: 'comment' })
       await ui.press({ key: 'composer:kind' })
       expect(await ui.find({ key: 'composer:apply-now' })).toBeUndefined()
@@ -129,7 +169,7 @@ describe('review pane', () => {
       files.set(REVIEW_PATH, review({ threads: [thread()] }))
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'point:p1:0' })
+      await ui.press({ key: 'point:p1' })
       expect((await ui.find({ type: 'Text', text: /Lowercase it\./ }))?.text).toBeDefined()
       await ui.press({ key: 'thread:th1:validate' })
       expect(saved(files).threads[0].status).toBe('validated')
@@ -145,7 +185,7 @@ describe('review pane', () => {
       files.set(REVIEW_PATH, review({ threads: [thread({ status: 'solved' })] }))
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'point:p1:0' })
+      await ui.press({ key: 'point:p1' })
       expect(await ui.find({ type: 'Text', text: 'TWO' })).toBeDefined()
       expect(await ui.find({ key: 'thread:th1:reply' })).toBeUndefined()
       expect(await ui.find({ key: 'thread:th1:solve' })).toBeUndefined()

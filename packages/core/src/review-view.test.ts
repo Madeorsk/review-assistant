@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseDiff } from './diff.ts'
 import type { Review } from './review.ts'
-import { anchorLabel, focusTarget, isUnchangedChunk, linesFor, progress, rankedPoints, snippetOf, threadsFor } from './review-view.ts'
+import { anchorLabel, chunkLines, focusTarget, isUnchangedChunk, linesFor, progress, rankedPoints, snippetOf, threadsFor } from './review-view.ts'
 
 const review: Review = {
   branch: 'feat/x',
@@ -106,6 +106,32 @@ describe('review view', () => {
     const lines = linesFor(files, { file: 'src/a.test.ts', range: { start: 5, end: 6 }, title: '' }, text)
     expect(lines.map(l => l.line)).toEqual([2, 3, 4, 5, 6, 7, 8, 9])
     expect(lines[0]).toEqual({ kind: 'context', text: 'line 2', line: 2 })
+  })
+
+  it('cuts a chunk to its own lines, keeping deletions before its lines', () => {
+    const big = parseDiff(
+      ['diff --git a/c.ts b/c.ts', '--- a/c.ts', '+++ b/c.ts', '@@ -1,5 +1,5 @@', ' one', ' two', '-three', '+THREE', ' four', ' five', ''].join('\n'),
+    )
+    expect(chunkLines(big, { file: 'c.ts', range: { start: 3, end: 4 } })).toEqual([
+      { kind: 'delete', text: 'three' },
+      { kind: 'add', text: 'THREE', line: 3 },
+      { kind: 'context', text: 'four', line: 4 },
+    ])
+    expect(chunkLines(big, { file: 'c.ts', range: { start: 4, end: 5 } }).map(line => line.text)).toEqual(['four', 'five'])
+  })
+
+  it('keeps deletions ending a hunk with the chunk holding the line before them', () => {
+    const tail = parseDiff(['diff --git a/c.ts b/c.ts', '--- a/c.ts', '+++ b/c.ts', '@@ -1,2 +1,1 @@', ' one', '-two', ''].join('\n'))
+    expect(chunkLines(tail, { file: 'c.ts', range: { start: 1, end: 1 } }).map(line => line.text)).toEqual(['one', 'two'])
+  })
+
+  it('takes an unchanged chunk from the file text, without extra lines', () => {
+    const text = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n')
+    expect(chunkLines(files, { file: 'src/a.ts', range: { start: 9, end: 10 } }, text)).toEqual([
+      { kind: 'context', text: 'line 9', line: 9 },
+      { kind: 'context', text: 'line 10', line: 10 },
+    ])
+    expect(chunkLines(files, { file: 'src/a.ts', range: { start: 9, end: 10 } })).toEqual([])
   })
 
   it('lists the threads challenging the focused test', () => {

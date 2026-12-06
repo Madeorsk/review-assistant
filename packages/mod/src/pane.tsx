@@ -2,6 +2,7 @@ import { read, update } from 'claude-code'
 import type { EngineInterface, RenderInput } from 'claude-code'
 import {
   anchorLabel,
+  chunkLines,
   clickLine,
   focusTarget,
   initialSelection,
@@ -84,29 +85,23 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
     </Box>
   )
 
+  const check = (reviewed: boolean) => (reviewed ? '☑' : '☐')
+  const focusOn = (focus: PaneView['focus']) => setView(v => ({ ...v, focus, selection: null, composer: null }))
   const target = focusTarget(review, view.focus)
-  if (!target) {
-    const check = (reviewed: boolean) => (reviewed ? '☑' : '☐')
+  if (!target || !view.focus) {
     return (
       <Box flexDirection="column">
         {header}
         <Text weight="bold">Review points</Text>
-        {rankedPoints(review).flatMap(point => [
-          <Text key={`point:${point.id}`}>{`${check(point.reviewed)} #${point.rank} ${point.title}`}</Text>,
-          ...point.chunks.map((chunk, index) => (
-            <Button
-              key={`point:${point.id}:${index}`}
-              plain
-              onPress={() => setView(v => ({ ...v, focus: { kind: 'point', id: point.id, chunk: index }, selection: null, composer: null }))}
-            >
-              {`  ${chunk.file}:${chunk.range.start}-${chunk.range.end} `}
-              <Text dimColor>{chunk.note}</Text>
-            </Button>
-          )),
-        ])}
+        {rankedPoints(review).map(point => (
+          <Button key={`point:${point.id}`} plain onPress={() => focusOn({ kind: 'point', id: point.id })}>
+            {`${check(point.reviewed)} #${point.rank} ${point.title} `}
+            <Text dimColor>{`${point.chunks.length} chunk${point.chunks.length === 1 ? '' : 's'}`}</Text>
+          </Button>
+        ))}
         <Text weight="bold">Tests</Text>
         {review.tests.map(test => (
-          <Button key={`test:${test.id}`} plain onPress={() => setView(v => ({ ...v, focus: { kind: 'test', id: test.id }, selection: null, composer: null }))}>
+          <Button key={`test:${test.id}`} plain onPress={() => focusOn({ kind: 'test', id: test.id })}>
             {`${VERDICT_MARK[test.verdict]} ${test.title} `}
             <Text dimColor>{test.summary ?? ''}</Text>
           </Button>
@@ -116,79 +111,123 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
         </Button>
         {view.showNonCritical
           ? review.nonCriticalFiles.map(file => (
-              <Button key={`file:${file}`} plain dimColor onPress={() => setView(v => ({ ...v, focus: { kind: 'file', id: file }, selection: null, composer: null }))}>
+              <Text key={`file:${file}`} dimColor>
                 {`  ${file}`}
-              </Button>
+              </Text>
             ))
           : null}
       </Box>
     )
   }
 
-  const fileText = linesFor(files, target).length ? undefined : await service.readFileAtHead(target.file).catch(() => undefined)
-  const lines: CodeLine[] = linesFor(files, target, fileText)
+  const focus = view.focus
+  const point = focus.kind === 'point' ? review.points.find(candidate => candidate.id === focus.id) : undefined
+  const test = focus.kind === 'test' ? review.tests.find(candidate => candidate.id === focus.id) : undefined
+  const active = point ? Math.min(focus.chunk ?? 0, point.chunks.length - 1) : 0
+  const chunk = point?.chunks[active]
+  const file = chunk?.file ?? target.file
+  const needsFile = chunk ? !chunkLines(files, chunk).length : !linesFor(files, target).length
+  const fileText = needsFile ? await service.readFileAtHead(file).catch(() => undefined) : undefined
+  const lines: CodeLine[] = chunk ? chunkLines(files, chunk, fileText) : linesFor(files, target, fileText)
   const selectable = selectableLines(lines)
   const selection = view.selection ?? initialSelection(selectable)
   const range = selection && selectedRange(selection)
-  const focus = view.focus!
+  const goToChunk = (index: number) => setView(v => ({ ...v, focus: { ...focus, chunk: index }, selection: null, composer: null }))
+  const threads = chunk ? threadsFor(review, { file, range: chunk.range, title: '' }) : threadsFor(review, target)
+
+  const code = lines.length ? (
+    codeView(ui, {
+      keyPrefix: 'line',
+      path: file,
+      lines,
+      selection,
+      onLine: line => setView(v => ({ ...v, selection: clickLine(v.selection ?? undefined, line) })),
+      onMove: delta => setView(v => ({ ...v, selection: moveCursor(v.selection ?? initialSelection(selectable)!, selectable, delta) })),
+      onAnchor: () => setView(v => ({ ...v, selection: toggleAnchor(v.selection ?? initialSelection(selectable)!) })),
+    })
+  ) : (
+    <Text dimColor>No code to show for this entry.</Text>
+  )
+
+  const composer = view.composer
+  const composerPanel =
+    composer && (composer.challenge ? test : range)
+      ? composerView(ui, {
+          rangeLabel: composer.challenge && test ? `test: ${test.title}` : `${file}:${range!.start}-${range!.end}`,
+          kind: composer.kind,
+          applyNow: composer.applyNow,
+          onKind: kind => setView(v => ({ ...v, composer: v.composer && { ...v.composer, kind, applyNow: kind === 'live' && v.composer.applyNow } })),
+          onApplyNow: applyNow => setView(v => ({ ...v, composer: v.composer && { ...v.composer, applyNow } })),
+          onSubmit: text =>
+            act(async () => {
+              const comment = { kind: composer.kind, applyNow: composer.applyNow, text }
+              if (composer.challenge && test) await service.user.challenge(test.id, comment)
+              else await service.user.comment({ anchor: { file, range: range!, snippet: snippetOf(lines, range!) }, ...comment })
+              await setView(v => ({ ...v, composer: null }))
+            }),
+        })
+      : null
 
   return (
     <Box flexDirection="column">
       {header}
       <Box flexDirection="row" gap={2}>
-        <Button key="back" hotkey="q" plain onPress={() => setView(v => ({ ...v, focus: null, selection: null, composer: null }))}>
+        <Button key="back" hotkey="q" plain onPress={() => focusOn(null)}>
           back
         </Button>
-        {focus.kind === 'point' ? (
-          <Button key="reviewed" hotkey="x" onPress={() => act(() => service.user.setReviewed(focus.id, !target.reviewed))}>
-            {target.reviewed ? '☑ Reviewed' : '☐ Reviewed'}
+        {point ? (
+          <Button key="reviewed" hotkey="x" onPress={() => act(() => service.user.setReviewed(point.id, !point.reviewed))}>
+            {point.reviewed ? '☑ Reviewed' : '☐ Reviewed'}
           </Button>
         ) : null}
-        {focus.kind === 'test' ? (
-          <Button key="verdict-ok" hotkey="o" onPress={() => act(() => service.user.setVerdict(focus.id, target.verdict === 'ok' ? 'none' : 'ok'))}>
-            {target.verdict === 'ok' ? '✓ OK' : '☐ OK'}
+        {point && point.chunks.length > 1 ? (
+          <Button key="previous-chunk" hotkey="p" plain onPress={() => goToChunk((active - 1 + point.chunks.length) % point.chunks.length)}>
+            previous chunk
+          </Button>
+        ) : null}
+        {point && point.chunks.length > 1 ? (
+          <Button key="next-chunk" hotkey="n" plain onPress={() => goToChunk((active + 1) % point.chunks.length)}>
+            next chunk
+          </Button>
+        ) : null}
+        {test ? (
+          <Button key="verdict-ok" hotkey="o" onPress={() => act(() => service.user.setVerdict(test.id, test.verdict === 'ok' ? 'none' : 'ok'))}>
+            {test.verdict === 'ok' ? '✓ OK' : '☐ OK'}
+          </Button>
+        ) : null}
+        {test ? (
+          <Button key="challenge" hotkey="h" onPress={() => setView(v => ({ ...v, composer: { kind: 'live', applyNow: false, challenge: true } }))}>
+            {test.verdict === 'challenged' ? '⚑ Challenged' : 'Challenge'}
           </Button>
         ) : null}
         {range ? (
-          <Button key="comment" hotkey="c" onPress={() => setView(v => ({ ...v, composer: v.composer ?? { kind: 'live', applyNow: false } }))}>
+          <Button key="comment" hotkey="c" onPress={() => setView(v => ({ ...v, composer: { kind: 'live', applyNow: false } }))}>
             Comment
           </Button>
         ) : null}
       </Box>
-      <Text>{target.title}</Text>
-      {lines.length ? (
-        codeView(ui, {
-          keyPrefix: 'line',
-          path: target.file,
-          lines,
-          selection,
-          onLine: line => setView(v => ({ ...v, selection: clickLine(v.selection ?? undefined, line) })),
-          onMove: delta => setView(v => ({ ...v, selection: moveCursor(v.selection ?? initialSelection(selectable)!, selectable, delta) })),
-          onAnchor: () => setView(v => ({ ...v, selection: toggleAnchor(v.selection ?? initialSelection(selectable)!) })),
-        })
+      {point ? (
+        <Box flexDirection="column">
+          <Text weight="bold">{`#${point.rank} ${point.title}`}</Text>
+          <Text dimColor>{point.explanation}</Text>
+          {point.chunks.map((other, index) => (
+            <Box key={`chunk:${index}`} flexDirection="column">
+              <Button key={`chunk:${index}`} plain dimColor={index !== active} onPress={() => goToChunk(index)}>
+                {`${index === active ? '▾' : '▸'} ${index + 1}/${point.chunks.length} ${other.file}:${other.range.start}-${other.range.end} `}
+                <Text dimColor>{other.note}</Text>
+              </Button>
+              {index === active ? code : null}
+            </Box>
+          ))}
+        </Box>
       ) : (
-        <Text dimColor>No code to show for this entry.</Text>
+        <Box flexDirection="column">
+          <Text>{target.title}</Text>
+          {code}
+        </Box>
       )}
-      {view.composer && range
-        ? composerView(ui, {
-            rangeLabel: `${target.file}:${range.start}-${range.end}`,
-            kind: view.composer.kind,
-            applyNow: view.composer.applyNow,
-            onKind: kind => setView(v => ({ ...v, composer: { kind, applyNow: kind === 'live' && !!v.composer?.applyNow } })),
-            onApplyNow: applyNow => setView(v => ({ ...v, composer: v.composer && { ...v.composer, applyNow } })),
-            onSubmit: text =>
-              act(async () => {
-                await service.user.comment({
-                  anchor: { file: target.file, range, snippet: snippetOf(lines, range) },
-                  kind: view.composer!.kind,
-                  applyNow: view.composer!.applyNow,
-                  text,
-                })
-                await setView(v => ({ ...v, composer: null }))
-              }),
-          })
-        : null}
-      {threadsFor(review, target).map(thread =>
+      {composerPanel}
+      {threads.map(thread =>
         threadView(ui, {
           thread,
           anchor: anchorLabel(review, thread.anchor),
