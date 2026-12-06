@@ -25,9 +25,12 @@ import { reviewService } from './services.ts'
 import { paneView, reviewRevision, webUrl as webUrlAtom } from './state.ts'
 import { composerView, threadView } from './thread-view.tsx'
 
+/** Body rows the pane asks for inline; its content scrolls past them. A size the person set wins. */
+const PANE_ROWS = 5
+
 /** Opens the review pane, focused so its hotkeys work at once. */
 export async function openPane($: EngineInterface) {
-  await $.ui.open({ id: 'review-assistant', title: 'Review', focus: true })
+  await $.ui.open({ id: 'review-assistant', title: 'Review', focus: true, rows: PANE_ROWS })
 }
 
 /** Marks the review as changed: every drawing of the pane reloads it. */

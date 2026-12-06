@@ -10,6 +10,17 @@ describe('/code-review-start', () => {
     expect(commands).toContainEqual(expect.objectContaining({ name: 'code-review-start', argumentHint: '[base]' }))
   })
 
+  test('opens the review pane five rows high', async ($, on) => {
+    capturePrompts(on)
+    const clock = mock.clock(on)
+    const { opened } = await startSession($, on)
+
+    await $.command.run(run(''))
+    await clock.settle()
+
+    expect(opened).toContainEqual(expect.objectContaining({ id: 'review-assistant', rows: 5 }))
+  })
+
   test('starts a turn with the review-start prompt', async ($, on) => {
     const prompts = capturePrompts(on)
     const clock = mock.clock(on)

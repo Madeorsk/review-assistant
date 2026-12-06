@@ -50,7 +50,7 @@ export const REVIEW_PATH = '/repo/.claude/code-review/feat/x.json'
 export const callTool = ($: Parameters<TestBody>[0], name: string, input: Record<string, unknown> = {}) =>
   $.tool.call({ tool: `mcp__review-assistant__${name}`, ...input } as never)
 
-/** Starts a session with the engine's registrations answered. Returns the registered tools and commands. */
+/** Starts a session with the engine's registrations answered. Returns the registered tools and commands, and the panes opened. */
 export const startSession = async ($: Parameters<TestBody>[0], on: On) => {
   const tools: { name: string; isDeferred?: boolean; inputSchema: Record<string, unknown> }[] = []
   const commands: { name: string; argumentHint?: string }[] = []
@@ -62,10 +62,14 @@ export const startSession = async ($: Parameters<TestBody>[0], on: On) => {
     commands.push(e)
     return { value: { command: e.name } }
   })
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  const opened: { id: string; rows?: number }[] = []
+  on('ui.open', (_, e) => {
+    opened.push(e)
+    return { value: { isPlaced: true } }
+  })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  return { tools, commands }
+  return { tools, commands, opened }
 }
 
 /** Captures the prompts the mod submits, each starting a turn. */
