@@ -10,6 +10,7 @@ import { PeekCard } from '../components/FileCard.tsx'
 import { OtherFiles } from '../components/OtherFiles.tsx'
 import { ReviewPoint } from '../components/ReviewPoint.tsx'
 import { TestList } from '../components/TestList.tsx'
+import { ThemeSwitch } from '../components/ThemeSwitch.tsx'
 import { useNavigation } from '../components/useNavigation.ts'
 
 const SECTION_TITLE = 'mt-8 mb-2 px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase'
@@ -295,8 +296,9 @@ export const ReviewPage = () => {
           {`Submit batch (${stats.batchable})`}
         </Button>
         <span className="text-xs text-muted-foreground">Live comments wake the agent only while the Claude Code mod runs.</span>
-        <span className="ml-auto">
+        <span className="ml-auto flex items-center gap-4">
           <CodeSettings />
+          <ThemeSwitch />
         </span>
       </header>
       {error ? (

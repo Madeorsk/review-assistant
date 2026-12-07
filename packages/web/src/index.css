@@ -3,7 +3,7 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 
-@custom-variant dark (@media (prefers-color-scheme: dark));
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root {
   color-scheme: light;
@@ -115,8 +115,7 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-@media (prefers-color-scheme: dark) {
-:root {
+:root[data-theme="dark"] {
   color-scheme: dark;
   --diff-add: oklch(0.3 0.06 150);
   --diff-delete: oklch(0.3 0.07 25);
@@ -167,7 +166,6 @@
   --sidebar-accent-foreground: oklch(0.97 0.01 277);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.673 0.182 276.935);
-}
 }
 
 @layer base {

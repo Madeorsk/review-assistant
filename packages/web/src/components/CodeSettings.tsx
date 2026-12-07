@@ -8,7 +8,7 @@ export const CodeSettings = () => {
   return (
     <div className="flex items-center gap-3 text-xs text-muted-foreground">
       <label className="flex items-center gap-1.5">
-        Theme
+        Code theme
         <select
           className="h-7 rounded-md border bg-background px-1.5 text-xs text-foreground"
           value={theme}
