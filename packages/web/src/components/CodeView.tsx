@@ -1,5 +1,6 @@
 import type { DiffHunk, LineRange } from '@review-assistant/core'
-import { javascript } from '@codemirror/lang-javascript'
+import { LanguageDescription } from '@codemirror/language'
+import { languages } from '@codemirror/language-data'
 import { Compartment, EditorState, type Extension, type StateEffect } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, lineNumbers } from '@codemirror/view'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
@@ -40,8 +41,6 @@ type Props = {
 const NO_EXTENSIONS: Extension = []
 const NO_BLOCKS: readonly CodeBlock[] = []
 
-const SCRIPT = /\.(m|c)?(j|t)sx?$/
-
 /** Line height of the code, in code sizes; sizes the placeholder of an editor not created yet. */
 const LINE_HEIGHT = 1.6
 
@@ -60,10 +59,8 @@ const useNearViewport = (element: RefObject<HTMLElement | null>) => {
   return near
 }
 
-const languageFor = (path: string) => {
-  const match = SCRIPT.exec(path)
-  return match ? javascript({ typescript: match[2] === 't', jsx: path.endsWith('x') }) : []
-}
+/** The language of `path` by its file name, `undefined` for a file CodeMirror has no grammar for. Its support loads on first use. */
+const languageFor = (path: string) => LanguageDescription.matchFilename(languages, path.split('/').pop() ?? path) ?? undefined
 
 /**
  * Read-only code of a HEAD file with line numbers and wrapped lines, git's added and removed lines,
@@ -76,6 +73,7 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
   const [view, setView] = useState<EditorView>()
   const [containers] = useState(() => new Map<string, HTMLElement>())
   const [themeSlot] = useState(() => new Compartment())
+  const [languageSlot] = useState(() => new Compartment())
   const settings = useCodeSettings()
   const onSelection = useRef(onSelectionChange)
   onSelection.current = onSelectionChange
@@ -122,7 +120,7 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
         drawSelection(),
         EditorView.lineWrapping,
         EditorState.readOnly.of(true),
-        languageFor(path),
+        languageSlot.of(languageFor(path)?.support ?? []),
         themeSlot.of(CODE_THEMES[settings.theme]),
         codeViewTheme,
         gitDiff(hunks),
@@ -173,6 +171,16 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
   useEffect(() => {
     view?.dispatch({ effects: themeSlot.reconfigure(CODE_THEMES[settings.theme]) })
   }, [view, settings.theme])
+
+  useEffect(() => {
+    const language = languageFor(path)
+    if (!view || !language || language.support) return
+    let live = true
+    language.load().then(support => live && view.dispatch({ effects: languageSlot.reconfigure(support) }))
+    return () => {
+      live = false
+    }
+  }, [view, path])
 
   const slotKeys = blocks.map(block => `${block.key}@${block.line}`).join('|')
   useEffect(() => {

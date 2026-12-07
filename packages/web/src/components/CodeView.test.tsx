@@ -1,6 +1,6 @@
 import { parseDiff, type LineRange } from '@review-assistant/core'
 import { EditorView } from '@codemirror/view'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
@@ -54,6 +54,13 @@ describe('CodeView', () => {
     fireEvent.mouseDown(screen.getByRole('button', { name: '··· 3 hidden lines' }))
     expect(lineTexts().slice(0, 4)).toEqual(['const v1 = 1', 'const v2 = 2', 'const v3 = 3', 'const v4 = 4'])
     expect(screen.queryByRole('button', { name: '··· 3 hidden lines' })).not.toBeInTheDocument()
+  })
+
+  it('highlights the syntax of any language CodeMirror knows by file name, PHP included', async () => {
+    const php = '<?php\n$product = $version->getAsset();\nreturn new Draft($product);'
+    render(<CodeView path="src/Service/AssetProofing.php" text={php} hunks={[]} onSelectionChange={() => {}} />)
+    await waitFor(() => expect(document.querySelectorAll('.cm-line span').length).toBeGreaterThan(0))
+    expect([...document.querySelectorAll('.cm-line span')].map(span => span.textContent)).toContain('return')
   })
 
   it('shows the whole file without a range', () => {
