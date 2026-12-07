@@ -63,6 +63,14 @@ describe('CodeView', () => {
     expect([...document.querySelectorAll('.cm-line span')].map(span => span.textContent)).toContain('return')
   })
 
+  it('highlights Twig templates, their tags and the HTML around them', async () => {
+    const twig = '{% if asset.ready %}\n  <p class="name">{{ asset.name }}</p>\n{% endif %}'
+    render(<CodeView path="templates/asset/show.html.twig" text={twig} hunks={[]} onSelectionChange={() => {}} />)
+    await waitFor(() => expect(document.querySelectorAll('.cm-line span').length).toBeGreaterThan(0))
+    const tokens = [...document.querySelectorAll('.cm-line span')].map(span => span.textContent)
+    expect(tokens).toEqual(expect.arrayContaining(['if', 'endif', 'p']))
+  })
+
   it('shows the whole file without a range', () => {
     render(<Harness />)
     expect(lineTexts()).toHaveLength(12)
