@@ -1,6 +1,6 @@
 import { read, update } from 'claude-code'
 import type { EngineInterface, On, RenderInput } from 'claude-code'
-import { agentTask, anchorLabel, chunkLines, isItemReviewed, linesFor, progress, snippetOf, type CodeLine, type DiffFile, type LineRange, type Review } from '@review-assistant/core'
+import { agentTask, anchorLabel, chunkLines, isItemReviewed, linesFor, otherFiles, progress, snippetOf, type CodeLine, type DiffFile, type LineRange, type Review } from '@review-assistant/core'
 import type { PaneComposer, PaneView } from '../plugin/types/index.d.ts'
 import { codeRows } from './code-view.tsx'
 import { wakeAgent } from './bridge.ts'
@@ -65,8 +65,10 @@ const check = (checked: boolean) => (checked ? '[x]' : '[ ]')
 
 const count = (label: string, { done, total }: { done: number; total: number }) => `${label} ${done}/${total}`
 
-/** The row's line in the list, indented by depth. */
-const rowLabel = (row: PaneRow, review: Review) => {
+type OtherFile = ReturnType<typeof otherFiles>[number]
+
+/** The row's line in the list, indented by depth. `others` are the changed files no point shows. */
+const rowLabel = (row: PaneRow, others: readonly OtherFile[]) => {
   switch (row.kind) {
     case 'point': {
       const done = row.point.items.filter((_, index) => isItemReviewed(row.point, index)).length
@@ -83,12 +85,12 @@ const rowLabel = (row: PaneRow, review: Review) => {
     case 'test':
       return `${VERDICT_MARK[row.test.verdict]} test: ${row.test.title}`
     case 'files':
-      return `  Non-critical files (${review.nonCriticalFiles.length})`
+      return `  Other changed files (${others.length})`
   }
 }
 
-/** Where the row sits and one line about it, for the pane while it does not hold the keys. */
-const rowContext = (row: PaneRow, review: Review): [string, string] => {
+/** Where the row sits and one line about it, for the pane while it does not hold the keys. `others` are the changed files no point shows. */
+const rowContext = (row: PaneRow, review: Review, others: readonly OtherFile[]): [string, string] => {
   switch (row.kind) {
     case 'point':
       return [`#${row.point.rank} ${row.point.title}`, row.point.explanation]
@@ -106,7 +108,7 @@ const rowContext = (row: PaneRow, review: Review): [string, string] => {
     case 'test':
       return ['Tests', row.test.summary ?? `${row.test.file}:${row.test.range.start}-${row.test.range.end}`]
     case 'files':
-      return ['Non-critical files', review.nonCriticalFiles.join(', ')]
+      return ['Other changed files', others.map(file => file.path).join(', ')]
   }
 }
 
@@ -189,7 +191,8 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
     </Box>
   )
 
-  const rows = paneRows(review)
+  const rows = paneRows(review, files)
+  const others = otherFiles(review, files)
   const cursorIndex = Math.max(
     0,
     rows.findIndex(row => row.key === (rows.some(candidate => candidate.key === view.cursor) ? view.cursor : (firstUnchecked(rows) ?? rows[0]?.key))),
@@ -205,12 +208,12 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
   }
 
   if (!isFocused) {
-    const [where, detail] = rowContext(cursor, review)
+    const [where, detail] = rowContext(cursor, review, others)
     return (
       <Box flexDirection="column">
         {header}
         <Text dimColor>{fit(where, bodyColumns) || ' '}</Text>
-        <Text>{fit(`> ${rowLabel(cursor, review).trim()}`, bodyColumns)}</Text>
+        <Text>{fit(`> ${rowLabel(cursor, others).trim()}`, bodyColumns)}</Text>
         <Text dimColor>{fit(`  ${detail.replace(/\s+/g, ' ')}`, bodyColumns)}</Text>
         <Text dimColor>{fit('Click here or press ctrl+x tab to review: the arrows move, Enter checks.', bodyColumns)}</Text>
       </Box>
@@ -229,7 +232,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
     act(async () => {
       await action()
       const updated = await service.read()
-      if (updated) await moveCursor(afterToggle(paneRows(updated), key))
+      if (updated) await moveCursor(afterToggle(paneRows(updated, files), key))
     })
   const openComposer = async (composer: PaneComposer) => {
     await setView(v => ({ ...v, composer }))
@@ -342,7 +345,17 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
           ...code,
         ]
       case 'files':
-        return review.nonCriticalFiles.flatMap(file => text(`preview:file:${file}`, file, { dim: true }))
+        return [
+          ...text('preview:title', 'Other changed files', { bold: true }),
+          ...text('preview:hint', 'No review point shows these files. Open the web view to read their changes.', { dim: true }),
+          ...blank('preview:gap'),
+          ...others.flatMap(file =>
+            text(
+              `preview:file:${file.path}`,
+              [file.path, `+${file.added} -${file.deleted}`, file.status !== 'modified' && file.status, !file.isNonCritical && 'not covered'].filter(Boolean).join(' · '),
+            ),
+          ),
+        ]
     }
   })()
 
@@ -404,7 +417,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
               autoFocus={row.key === cursor.key ? true : undefined}
               onPress={() => enter(row)}
             >
-              {fit(rowLabel(row, review), listWidth)}
+              {fit(rowLabel(row, others), listWidth)}
             </Button>
           ))}
         </Box>

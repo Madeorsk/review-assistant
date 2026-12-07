@@ -1,4 +1,4 @@
-import { isItemReviewed, rankedPoints, threadsFor, type Review, type ReviewPoint, type TestEntry, type Thread } from '@review-assistant/core'
+import { isItemReviewed, otherFiles, rankedPoints, threadsFor, type DiffFile, type Review, type ReviewPoint, type TestEntry, type Thread } from '@review-assistant/core'
 
 /** One line of the pane's list. Its `key` is both the Button's key and the cursor's value. */
 export type PaneRow =
@@ -16,9 +16,9 @@ export const isRowKey = (key: string) => ROW_KEY.test(key)
 
 /**
  * The pane's list in reading order: each point, then its items, a walkthrough's steps and the threads on a code item under it.
- * Then the tests with their challenges, the threads on no item, and the non-critical files.
+ * Then the tests with their challenges, the threads on no item, and the other changed files of the diff `files` when there are some.
  */
-export const paneRows = (review: Review): PaneRow[] => {
+export const paneRows = (review: Review, files: readonly DiffFile[]): PaneRow[] => {
   const rows: PaneRow[] = []
   const listed = new Set<string>()
   const addThreads = (threads: Thread[]) => {
@@ -41,7 +41,7 @@ export const paneRows = (review: Review): PaneRow[] => {
     addThreads(review.threads.filter(({ anchor }) => 'testId' in anchor && anchor.testId === test.id))
   }
   addThreads(review.threads)
-  if (review.nonCriticalFiles.length) rows.push({ kind: 'files', key: 'files' })
+  if (otherFiles(review, files).length) rows.push({ kind: 'files', key: 'files' })
   return rows
 }
 

@@ -21,7 +21,7 @@ type Props = {
 }
 
 /** A whole file at HEAD with its git changes and threads, its height capped. */
-export const FileCard = ({ review, file, files, navigation, openInEditor, onClose, act, label = file, badge }: Props & { label?: string; badge?: string }) => {
+const FileCard = ({ review, file, files, navigation, openInEditor, onClose, act, label = file, badge }: Props & { label?: string; badge?: string }) => {
   const text = useFileText(file, review.head)
   const { cardRef, onView } = useNavigableCard(navigation, file)
 

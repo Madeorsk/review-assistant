@@ -99,7 +99,7 @@ describe('review pane', () => {
       await ui.unmount()
     })
 
-    test(`lists points, items, tests and non-critical files beside a preview of the first unchecked item, on ${surface}`, async ($, on) => {
+    test(`lists points, items and tests beside a preview of the first unchecked item, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review())
       const ui = await $.ui.mount({ ...PANE, surface })
@@ -107,10 +107,21 @@ describe('review pane', () => {
       expect((await ui.find({ key: 'point:p1' }))?.text).toBe('[ ] #1 Uppercase 0/1')
       expect((await ui.find({ key: 'item:p1:0' }))?.text).toBe('   [ ] 1. Item title')
       expect((await ui.find({ key: 'test:t1' }))?.text).toBe('[x] test: uppercases two')
-      expect((await ui.find({ key: 'files' }))?.text).toBe('  Non-critical files (1)')
+      expect(await ui.find({ key: 'files' })).toBeUndefined()
       expect(await ui.find({ type: 'Text', text: 'Uppercases the value' })).toBeDefined()
       expect(await ui.find({ type: 'Code', text: /^TWO$/ })).toBeDefined()
       expect((await ui.find({ type: 'Text', text: /^enter:/ }))?.text).toBe('enter: toggle reviewed')
+      await ui.unmount()
+    })
+
+    test(`ends the list with the changed files no point shows, listed in their preview, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review({ points: [point([{ kind: 'text', title: 'Why', markdown: 'Because.' }], { reviewedItems: [0], reviewed: true })], nonCriticalFiles: [] }))
+      const ui = await $.ui.mount({ ...PANE, surface })
+
+      expect((await ui.find({ key: 'files' }))?.text).toBe('  Other changed files (1)')
+      await ui.press({ key: 'test:t1' })
+      expect(await ui.find({ type: 'Text', text: 'src/a.ts · +1 -1 · not covered' })).toBeDefined()
       await ui.unmount()
     })
 

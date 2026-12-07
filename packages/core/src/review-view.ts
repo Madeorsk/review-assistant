@@ -17,6 +17,30 @@ export const progress = (review: Review) => ({
   batchable: batchableThreads(review).length,
 })
 
+/** Paths of test files by convention: `*.test.*`, `*.spec.*`, or under a `test`, `tests`, `__tests__` or `spec` folder. */
+const TEST_FILE = /\.(test|spec)\.[^/]+$|(^|\/)(tests?|__tests__|spec)\//
+
+/**
+ * Changed files no review point shows any code of, in diff order, with their line counts. Test files are left out: the tests step covers them.
+ * `isNonCritical` marks a file the agent listed as not worth reviewing; another one is a file it left out of the review.
+ */
+export const otherFiles = (review: Review, files: readonly DiffFile[]) => {
+  const covered = new Set(review.points.flatMap(point => point.items.flatMap(item => (item.kind === 'code' ? [item.file] : []))))
+  const tests = new Set(review.tests.map(test => test.file))
+  return files
+    .filter(file => !covered.has(file.path) && !tests.has(file.path) && !TEST_FILE.test(file.path))
+    .map(file => {
+      const lines = file.hunks.flatMap(hunkLines)
+      return {
+        path: file.path,
+        status: file.status,
+        added: lines.filter(line => line.kind === 'add').length,
+        deleted: lines.filter(line => line.kind === 'delete').length,
+        isNonCritical: review.nonCriticalFiles.includes(file.path),
+      }
+    })
+}
+
 /** Review points, most critical first. */
 export const rankedPoints = (review: Review) => [...review.points].sort((a, b) => a.rank - b.rank)
 

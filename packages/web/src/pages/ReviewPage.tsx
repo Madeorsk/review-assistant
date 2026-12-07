@@ -1,4 +1,4 @@
-import { isItemReviewed, progress, rankedPoints, type Review, type ReviewFocus } from '@review-assistant/core'
+import { isItemReviewed, otherFiles, progress, rankedPoints, type Review, type ReviewFocus } from '@review-assistant/core'
 import { ChevronRight, Circle, CircleCheck } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
@@ -6,7 +6,8 @@ import { cn } from '@/lib/utils'
 import { api, useReview, useWorkspace } from '../api.ts'
 import { BrandLoader, BrandMark } from '../components/Brand.tsx'
 import { CodeSettings } from '../components/CodeSettings.tsx'
-import { FileCard, PeekCard } from '../components/FileCard.tsx'
+import { PeekCard } from '../components/FileCard.tsx'
+import { OtherFiles } from '../components/OtherFiles.tsx'
 import { ReviewPoint } from '../components/ReviewPoint.tsx'
 import { TestList } from '../components/TestList.tsx'
 import { useNavigation } from '../components/useNavigation.ts'
@@ -110,7 +111,7 @@ export const ReviewPage = () => {
   const [focus, setFocus] = useState<ReviewFocus | null>(null)
   /** Bumped by each press in the sidebar, so a press on the entry already focused scrolls to it again. */
   const [revealSignal, setRevealSignal] = useState(0)
-  const [showNonCritical, setShowNonCritical] = useState(false)
+  const [showOtherFiles, setShowOtherFiles] = useState(false)
   const [error, setError] = useState<string>()
   const [signal, setSignal] = useState<{ focus: ReviewFocus; count: number }>()
   const workspace = useWorkspace()
@@ -226,6 +227,7 @@ export const ReviewPage = () => {
   const focusSignal = signal && signal.focus === focus ? signal.count : undefined
   const counts = { ok: 0, challenged: 0, none: 0 }
   for (const test of review.tests) counts[test.verdict]++
+  const others = otherFiles(review, files)
 
   const peekCards = peeks.length ? (
     <div className="grid gap-4">
@@ -357,16 +359,16 @@ export const ReviewPage = () => {
             variant="ghost"
             size="sm"
             className="mt-3 w-full justify-start gap-1.5 px-2 text-muted-foreground"
-            aria-expanded={showNonCritical}
-            onClick={() => setShowNonCritical(shown => !shown)}
+            aria-expanded={showOtherFiles}
+            onClick={() => setShowOtherFiles(shown => !shown)}
           >
-            <ChevronRight className={cn('size-3.5 transition-transform', showNonCritical && 'rotate-90')} />
-            {`Non-critical files (${review.nonCriticalFiles.length})`}
+            <ChevronRight className={cn('size-3.5 transition-transform', showOtherFiles && 'rotate-90')} />
+            {`Other changed files (${others.length})`}
           </Button>
-          {showNonCritical ? (
+          {showOtherFiles ? (
             <ul>
-              {review.nonCriticalFiles.map(file =>
-                entry(`file:${file}`, focus?.kind === 'file' && focus.id === file, () => setFocus({ kind: 'file', id: file }), <span className="font-mono text-xs">{file}</span>),
+              {others.map(({ path }) =>
+                entry(`file:${path}`, focus?.kind === 'file' && focus.id === path, () => setFocus({ kind: 'file', id: path }), <span className="font-mono text-xs">{path}</span>),
               )}
             </ul>
           ) : null}
@@ -385,8 +387,6 @@ export const ReviewPage = () => {
           <div className="mx-auto grid max-w-6xl gap-8">
             {focus?.kind === 'test' ? (
               <TestList focusedTest={focus.id} challengeSignal={focusSignal} revealSignal={revealSignal} onJudge={test => judge(review, test)} review={review} files={files} navigation={navigation} act={act} />
-            ) : focus?.kind === 'file' ? (
-              <FileCard review={review} file={focus.id} files={files} navigation={navigation} openInEditor={!!workspace?.openInEditor} act={act} />
             ) : (
               <div className="grid gap-40 pb-[50vh]">
                 {focus?.kind === 'point' && !focusedPoint ? <p className="text-muted-foreground">This point left the review.</p> : null}
@@ -411,6 +411,14 @@ export const ReviewPage = () => {
                     {focusedPoint?.id === point.id ? peekCards : null}
                   </div>
                 ))}
+                <OtherFiles
+                  review={review}
+                  files={files}
+                  navigation={navigation}
+                  act={act}
+                  openFile={focus?.kind === 'file' ? focus.id : undefined}
+                  revealSignal={revealSignal}
+                />
               </div>
             )}
             {focusedPoint ? null : peekCards}

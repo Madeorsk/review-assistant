@@ -24,9 +24,12 @@ const aReview = (overrides: Partial<Review> = {}): Review => ({
 })
 
 const files = parseDiff(
-  ['diff --git a/src/a.ts b/src/a.ts', '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1,3 +1,3 @@', ' const a = 1', '-const b = 2', '+const b = 3', ' export { a, b }', ''].join(
-    '\n',
-  ),
+  [
+    ...['diff --git a/src/a.ts b/src/a.ts', '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1,3 +1,3 @@', ' const a = 1', '-const b = 2', '+const b = 3', ' export { a, b }'],
+    ...['diff --git a/README.md b/README.md', '--- a/README.md', '+++ b/README.md', '@@ -1,1 +1,2 @@', ' const a = 1', '+const b = 3'],
+    ...['diff --git a/src/a.test.ts b/src/a.test.ts', '--- a/src/a.test.ts', '+++ b/src/a.test.ts', '@@ -1,1 +1,1 @@', '-old', '+it("b is 3", () => expect(b).toBe(3))'],
+    '',
+  ].join('\n'),
 )
 
 let review: Review | undefined
@@ -91,7 +94,7 @@ describe('ReviewPage', () => {
     expect(within(nav).getByRole('button', { name: /1 tests/ })).toHaveTextContent('0 OK0 challenged1 to judge')
     expect(within(nav).queryByText('README.md')).not.toBeInTheDocument()
 
-    await userEvent.click(within(nav).getByRole('button', { name: /Non-critical files \(1\)/ }))
+    await userEvent.click(within(nav).getByRole('button', { name: /Other changed files \(1\)/ }))
     expect(within(nav).getByText('README.md')).toBeInTheDocument()
   })
 
@@ -151,12 +154,36 @@ describe('ReviewPage', () => {
     expect(within(tests).getByRole('listitem', { name: 'b is 3' })).toHaveTextContent('src/a.test.ts:1-1')
   })
 
-  it('shows a non-critical file whole', async () => {
+  it('ends with the other changed files folded, test files left out, each opening on its changes', async () => {
     render(<ReviewPage />)
-    await userEvent.click(await screen.findByRole('button', { name: /Non-critical files/ }))
+    const section = await screen.findByRole('region', { name: 'Other changed files' })
+    const readme = within(section).getByRole('button', { name: /README\.md/ })
+    expect(within(section).getAllByRole('listitem')).toHaveLength(1)
+    expect(readme).toHaveAttribute('aria-expanded', 'false')
+    expect(readme).toHaveTextContent('README.md+1 -0')
+
+    await userEvent.click(readme)
+
+    expect(readme).toHaveAttribute('aria-expanded', 'true')
+    await waitFor(() => expect(codeLines(within(section).getByRole('region', { name: 'Changes of README.md' }))).toEqual(['const a = 1', 'const b = 3']))
+  })
+
+  it('marks an other changed file the agent did not call non-critical as not covered', async () => {
+    review = aReview({ nonCriticalFiles: [] })
+    render(<ReviewPage />)
+    const section = await screen.findByRole('region', { name: 'Other changed files' })
+    expect(within(section).getByRole('button', { name: /README\.md/ })).toHaveTextContent('not covered')
+  })
+
+  it('opens a file picked in the sidebar and scrolls to it', async () => {
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
+    render(<ReviewPage />)
+    await userEvent.click(await screen.findByRole('button', { name: /Other changed files \(1\)/ }))
     await userEvent.click(screen.getByRole('button', { name: 'README.md' }))
-    const card = screen.getByRole('region', { name: 'README.md' })
-    await waitFor(() => expect(codeLines(card)).toEqual(['const a = 1', 'const b = 3', 'export { a, b }', '']))
+
+    const section = screen.getByRole('region', { name: 'Other changed files' })
+    expect(within(section).getByRole('button', { name: /README\.md/ })).toHaveAttribute('aria-expanded', 'true')
+    await waitFor(() => expect(scrolled.mock.contexts).toContain(within(section).getByRole('listitem')))
   })
 
   it('validates a proposal', async () => {

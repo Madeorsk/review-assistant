@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Review } from '@review-assistant/core'
+import { parseDiff, type Review } from '@review-assistant/core'
 import { afterToggle, firstUnchecked, fit, isRowKey, keepInView, paneRows, previewWindow, wrapText } from './pane-rows.ts'
 
 const code = (title: string, start: number) => ({ kind: 'code' as const, title, file: 'src/a.ts', range: { start, end: start }, note: 'n' })
@@ -31,7 +31,11 @@ const review = (overrides: Partial<Review> = {}): Review => ({
   ...overrides,
 })
 
-const keys = (value: Review) => paneRows(value).map(row => row.key)
+const changed = parseDiff(['diff --git a/README.md b/README.md', '--- a/README.md', '+++ b/README.md', '@@ -1,1 +1,1 @@', '-a', '+b', ''].join('\n'))
+
+const rowsOf = (value: Review, files = changed) => paneRows(value, files)
+
+const keys = (value: Review) => rowsOf(value).map(row => row.key)
 
 describe('pane rows', () => {
   it('list points by rank with their items, steps and threads, then tests, other threads and non-critical files', () => {
@@ -50,6 +54,11 @@ describe('pane rows', () => {
     ])
   })
 
+  it('leave the other files row out when every changed file is in the review', () => {
+    expect(keys(review()).at(-1)).toBe('files')
+    expect(rowsOf(review(), []).some(row => row.key === 'files')).toBe(false)
+  })
+
   it('tell list rows from other controls', () => {
     expect(keys(review()).every(isRowKey)).toBe(true)
     expect(isRowKey('comment')).toBe(false)
@@ -58,27 +67,27 @@ describe('pane rows', () => {
 
   it('find the first item or test left to check', () => {
     const done = review({ points: review().points.map(point => ({ ...point, reviewedItems: point.items.map((_, index) => index) })) })
-    expect(firstUnchecked(paneRows(review()))).toBe('item:p1:0')
-    expect(firstUnchecked(paneRows(done))).toBe('test:t1')
-    expect(firstUnchecked(paneRows({ ...done, tests: [] }))).toBeUndefined()
+    expect(firstUnchecked(rowsOf(review()))).toBe('item:p1:0')
+    expect(firstUnchecked(rowsOf(done))).toBe('test:t1')
+    expect(firstUnchecked(rowsOf({ ...done, tests: [] }))).toBeUndefined()
   })
 
   it('send the cursor to the next unchecked row after a check, wrapping to the first', () => {
     const [p2, p1] = review().points
     const checked = review({ points: [p2, { ...p1, reviewedItems: [0] }] })
-    expect(afterToggle(paneRows(checked), 'item:p1:0')).toBe('item:p1:1')
+    expect(afterToggle(rowsOf(checked), 'item:p1:0')).toBe('item:p1:1')
     const tested = review({ tests: [{ ...review().tests[0], verdict: 'ok' }] })
-    expect(afterToggle(paneRows(tested), 'test:t1')).toBe('item:p1:0')
+    expect(afterToggle(rowsOf(tested), 'test:t1')).toBe('item:p1:0')
   })
 
   it('send the cursor one row down after an uncheck', () => {
-    expect(afterToggle(paneRows(review()), 'item:p1:0')).toBe('thread:on-a')
+    expect(afterToggle(rowsOf(review()), 'item:p1:0')).toBe('thread:on-a')
   })
 
   it('keep the cursor where it is once nothing is left to check', () => {
     const points = review().points.map(point => ({ ...point, reviewedItems: point.items.map((_, index) => index), reviewed: true }))
     const done = review({ points, tests: [{ ...review().tests[0], verdict: 'ok' }] })
-    expect(afterToggle(paneRows(done), 'test:t1')).toBe('test:t1')
+    expect(afterToggle(rowsOf(done), 'test:t1')).toBe('test:t1')
   })
 })
 

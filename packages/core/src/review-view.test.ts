@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseDiff } from './diff.ts'
 import type { Review } from './review.ts'
-import { anchorLabel, chunkLines, focusTarget, isUnchangedChunk, linesFor, progress, rankedPoints, snippetOf, threadsFor } from './review-view.ts'
+import { anchorLabel, chunkLines, focusTarget, isUnchangedChunk, linesFor, otherFiles, progress, rankedPoints, snippetOf, threadsFor } from './review-view.ts'
 
 const review: Review = {
   branch: 'feat/x',
@@ -71,6 +71,25 @@ const files = parseDiff(
 describe('review view', () => {
   it('counts reviewed points and tests, and batched comments waiting to be sent', () => {
     expect(progress(review)).toEqual({ points: { done: 1, total: 2 }, tests: { done: 1, total: 1 }, batchable: 1 })
+  })
+
+  it('lists changed files no point shows, without test files, with their line counts', () => {
+    const changed = parseDiff(
+      [
+        ['src/a.ts', 'src/a.ts'],
+        ['README.md', 'README.md'],
+        ['src/c.ts', 'src/c.ts'],
+        ['src/a.test.ts', 'src/a.test.ts'],
+        ['src/d.spec.ts', 'src/d.spec.ts'],
+        ['tests/helpers.ts', 'tests/helpers.ts'],
+      ]
+        .map(([from, to]) => [`diff --git a/${from} b/${to}`, `--- a/${from}`, `+++ b/${to}`, '@@ -1,2 +1,2 @@', ' same', '-old', '+new', '+added'].join('\n'))
+        .join('\n'),
+    )
+    expect(otherFiles(review, changed)).toEqual([
+      { path: 'README.md', status: 'modified', added: 2, deleted: 1, isNonCritical: true },
+      { path: 'src/c.ts', status: 'modified', added: 2, deleted: 1, isNonCritical: false },
+    ])
   })
 
   it('ranks review points', () => {
