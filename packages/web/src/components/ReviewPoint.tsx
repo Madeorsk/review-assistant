@@ -64,9 +64,9 @@ const ItemCard = ({ item, index, total, focused, reviewed, onCheck, subtitle, ac
       data-item={index}
       aria-label={`Item ${index + 1} of ${total}: ${item.title}`}
       aria-current={focused || undefined}
-      className={cn('grid scroll-mt-6 gap-2 rounded-xl border bg-card p-3 transition-shadow', lit && 'ring-2 ring-amber-400/60', focused && FOCUS_RING)}
+      className={cn('grid scroll-mt-10 gap-4 rounded-2xl border bg-card p-6 transition-shadow', lit && 'ring-2 ring-amber-400/60', focused && FOCUS_RING)}
     >
-      <header className="grid gap-1">
+      <header className="grid gap-2">
         <div className="flex items-center gap-2.5">
           <span className="rounded-full border px-2 font-mono text-[11px] leading-5 text-muted-foreground">{`${index + 1}/${total}`}</span>
           <h3 className="text-base leading-6 font-semibold tracking-tight">{item.title}</h3>
@@ -77,7 +77,7 @@ const ItemCard = ({ item, index, total, focused, reviewed, onCheck, subtitle, ac
           </span>
         </div>
         {subtitle}
-        {'note' in item && item.note ? <p className="text-sm text-muted-foreground">{item.note}</p> : null}
+        {'note' in item && item.note ? <p className="max-w-[70ch] text-[15px] leading-relaxed text-muted-foreground">{item.note}</p> : null}
       </header>
       {children}
     </section>
@@ -204,11 +204,11 @@ export const ReviewPoint = memo(function ReviewPoint({
         onFocus(point.id, card ? Number(card.dataset.item) : undefined)
       }}
       className={cn(
-        'grid scroll-mt-6 gap-4 border-l-4 pl-5 transition-opacity duration-200',
-        focused ? 'border-primary opacity-100' : 'cursor-pointer border-transparent opacity-35 hover:opacity-70',
+        'grid scroll-mt-10 gap-8 transition-opacity duration-200',
+        focused ? 'opacity-100' : 'cursor-pointer opacity-35 hover:opacity-70',
       )}
     >
-      <header className={cn('-mx-3 grid gap-2 rounded-xl px-3 py-2.5 transition-colors', headerFocused && 'bg-primary/[0.07]')}>
+      <header className={cn('-mx-4 grid gap-3 rounded-2xl px-4 py-4 transition-colors', headerFocused && 'bg-primary/[0.07]')}>
         <div className="flex items-center gap-3">
           <span
             className={cn(
@@ -225,9 +225,9 @@ export const ReviewPoint = memo(function ReviewPoint({
             <Check label="Reviewed" checked={point.reviewed} onChange={checked => (onCheck ? onCheck(point.id, checked) : shared.act(() => api.setReviewed(point.id, checked)))} />
           </span>
         </div>
-        <p className="max-w-[70ch] text-base text-muted-foreground">{point.explanation}</p>
+        <p className="max-w-[65ch] text-base leading-relaxed text-muted-foreground">{point.explanation}</p>
       </header>
-      <div className="ml-4 grid min-w-0 gap-4 border-l-2 border-border/70 pl-6">
+      <div className="ml-4 grid min-w-0 gap-8 border-l-2 border-border/70 pl-8">
         {items.map((item, index) => {
           const card = {
             index,

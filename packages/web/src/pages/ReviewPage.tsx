@@ -10,7 +10,7 @@ import { ReviewPoint } from '../components/ReviewPoint.tsx'
 import { TestList } from '../components/TestList.tsx'
 import { useNavigation } from '../components/useNavigation.ts'
 
-const SECTION_TITLE = 'mt-5 mb-1.5 px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase'
+const SECTION_TITLE = 'mt-8 mb-2 px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase'
 
 const SHORTCUTS = [
   ['↓ ↑ / j k', 'next, previous item'],
@@ -235,7 +235,7 @@ export const ReviewPage = () => {
         aria-label={name}
         aria-current={isActive || undefined}
         className={cn(
-          'relative w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted/60',
+          'relative w-full rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-muted/60',
           isActive && 'bg-muted font-medium before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-primary hover:bg-muted',
           className,
         )}
@@ -248,7 +248,7 @@ export const ReviewPage = () => {
 
   return (
     <div className="flex h-screen flex-col">
-      <header className="flex flex-wrap items-center gap-4 border-b px-4 py-2.5 text-sm">
+      <header className="flex flex-wrap items-center gap-4 border-b px-6 py-3.5 text-sm">
         <strong>{review.branch}</strong>
         <span>{`points ${stats.points.done}/${stats.points.total} · tests ${stats.tests.done}/${stats.tests.total}`}</span>
         <Button type="button" size="sm" disabled={stats.batchable === 0} onClick={() => act(api.submitBatch)}>
@@ -265,7 +265,7 @@ export const ReviewPage = () => {
         </p>
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <nav className="flex shrink-0 flex-col overflow-y-auto border-b p-3 md:w-85 md:border-r md:border-b-0" aria-label="Review entries">
+        <nav className="flex shrink-0 flex-col overflow-y-auto border-b px-4 py-6 md:w-85 md:border-r md:border-b-0" aria-label="Review entries">
           <div className="grid gap-2.5 px-2">
             <Progress label="Points reviewed" done={stats.points.done} total={stats.points.total} />
             <Progress label="Tests judged" done={stats.tests.done} total={stats.tests.total} />
@@ -359,18 +359,18 @@ export const ReviewPage = () => {
             ))}
           </dl>
         </nav>
-        <main className="flex-1 overflow-y-auto px-6 py-4">
-          <div className="grid gap-4">
+        <main className="flex-1 overflow-y-auto px-6 py-10 md:px-12">
+          <div className="mx-auto grid max-w-6xl gap-8">
             {focus?.kind === 'test' ? (
               <TestList focusedTest={focus.id} challengeSignal={focusSignal} onJudge={test => judge(review, test)} review={review} files={files} navigation={navigation} act={act} />
             ) : focus?.kind === 'file' ? (
               <FileCard review={review} file={focus.id} files={files} navigation={navigation} openInEditor={!!workspace?.openInEditor} act={act} />
             ) : (
-              <div className="grid gap-24 pb-[50vh]">
+              <div className="grid gap-40 pb-[50vh]">
                 {focus?.kind === 'point' && !focusedPoint ? <p className="text-muted-foreground">This point left the review.</p> : null}
                 {focus ? null : <p className="text-muted-foreground">Press j to focus the first point.</p>}
                 {rankedPoints(review).map(point => (
-                  <div key={point.id} className="grid gap-4">
+                  <div key={point.id} className="grid gap-8">
                     <ReviewPoint
                       point={point}
                       focused={focusedPoint?.id === point.id}

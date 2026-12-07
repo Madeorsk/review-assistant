@@ -250,6 +250,7 @@ export const codeViewTheme = EditorView.baseTheme({
   },
   '.cm-hidden-lines:hover': { opacity: '1' },
   '.cm-added-line': { background: 'rgba(34, 197, 94, 0.14)', boxShadow: 'inset 3px 0 rgb(34, 197, 94)' },
+  '.cm-line.cm-added-line.cm-activeLine': { background: 'rgba(34, 197, 94, 0.26)' },
   '.cm-deleted-lines': { background: 'rgba(244, 63, 94, 0.14)', boxShadow: 'inset 3px 0 rgb(244, 63, 94)', whiteSpace: 'pre-wrap' },
   '.cm-deleted-line': { display: 'flex', gap: '12px', padding: '0 6px' },
   '.cm-step-line': { backgroundColor: 'rgba(250, 204, 21, 0.16) !important', boxShadow: 'inset 3px 0 rgb(250, 204, 21)' },
