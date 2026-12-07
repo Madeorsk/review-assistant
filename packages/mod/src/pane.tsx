@@ -3,7 +3,7 @@ import type { EngineInterface, RenderInput } from 'claude-code'
 import {
   anchorLabel,
   chunkLines,
-  isChunkReviewed,
+  isItemReviewed,
   clickLine,
   focusTarget,
   initialSelection,
@@ -18,6 +18,7 @@ import {
   toggleAnchor,
   type CodeLine,
   type DiffFile,
+  type Item,
 } from '@review-assistant/core'
 import type { PaneView } from '../plugin/types/index.d.ts'
 import { codeView } from './code-view.tsx'
@@ -42,6 +43,9 @@ export async function refreshPane($: EngineInterface) {
 const VERDICT_MARK = { none: '☐', ok: '✓', challenged: '⚑' }
 
 const count = (label: string, { done, total }: { done: number; total: number }) => `${label} ${done}/${total}`
+
+/** Where an item sits: the file and lines of a code item, the path of an image, else its kind. */
+const itemPlace = (item: Item) => (item.kind === 'code' ? `${item.file}:${item.range.start}-${item.range.end}` : item.kind === 'image' ? item.path : item.kind)
 
 /** Draws the review pane of the session's branch. */
 export async function renderPane($: EngineInterface, e: RenderInput & { component: 'Pane' }) {
@@ -92,7 +96,8 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
   const check = (reviewed: boolean) => (reviewed ? '☑' : '☐')
   const focusOn = (focus: PaneView['focus']) => setView(v => ({ ...v, focus, selection: null, composer: null }))
   const target = focusTarget(review, view.focus)
-  if (!target || !view.focus) {
+  const point = view.focus?.kind === 'point' ? review.points.find(candidate => candidate.id === view.focus!.id) : undefined
+  if (!view.focus || !(target || point)) {
     return (
       <Box flexDirection="column">
         {header}
@@ -100,7 +105,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
         {rankedPoints(review).map(point => (
           <Button key={`point:${point.id}`} plain onPress={() => focusOn({ kind: 'point', id: point.id })}>
             {`${check(point.reviewed)} #${point.rank} ${point.title} `}
-            <Text dimColor>{`${point.chunks.length} chunk${point.chunks.length === 1 ? '' : 's'}`}</Text>
+            <Text dimColor>{`${point.items.length} item${point.items.length === 1 ? '' : 's'}`}</Text>
           </Button>
         ))}
         <Text weight="bold">Tests</Text>
@@ -125,19 +130,41 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
   }
 
   const focus = view.focus
-  const point = focus.kind === 'point' ? review.points.find(candidate => candidate.id === focus.id) : undefined
   const test = focus.kind === 'test' ? review.tests.find(candidate => candidate.id === focus.id) : undefined
-  const active = point ? Math.min(focus.chunk ?? 0, point.chunks.length - 1) : 0
-  const chunk = point?.chunks[active]
-  const file = chunk?.file ?? target.file
-  const needsFile = chunk ? !chunkLines(files, chunk).length : !linesFor(files, target).length
+  const active = point ? Math.max(0, Math.min(focus.item ?? 0, point.items.length - 1)) : 0
+  const item = point?.items[active]
+  const chunk = item?.kind === 'code' ? item : undefined
+  const showsCode = !point || !!chunk
+  const file = chunk?.file ?? target?.file ?? ''
+  const needsFile = showsCode && (chunk ? !chunkLines(files, chunk).length : !!target && !linesFor(files, target).length)
   const fileText = needsFile ? await service.readFileAtHead(file).catch(() => undefined) : undefined
-  const lines: CodeLine[] = chunk ? chunkLines(files, chunk, fileText) : linesFor(files, target, fileText)
+  const lines: CodeLine[] = chunk ? chunkLines(files, chunk, fileText) : showsCode && target ? linesFor(files, target, fileText) : []
   const selectable = selectableLines(lines)
   const selection = view.selection ?? initialSelection(selectable)
   const range = selection && selectedRange(selection)
-  const goToChunk = (index: number) => setView(v => ({ ...v, focus: { ...focus, chunk: index }, selection: null, composer: null }))
-  const threads = chunk ? threadsFor(review, { file, range: chunk.range, title: '' }) : threadsFor(review, target)
+  const goToItem = (index: number) => setView(v => ({ ...v, focus: { ...focus, item: index }, selection: null, composer: null }))
+  const threads = chunk ? threadsFor(review, { file, range: chunk.range, title: '' }) : showsCode && target ? threadsFor(review, target) : []
+
+  const itemBody = (shown: Item) => {
+    if (shown.kind === 'code') return code
+    if (shown.kind === 'text') return <Text>{shown.markdown}</Text>
+    if (shown.kind === 'diagram') return <Text dimColor>Diagram: open the web view to see it.</Text>
+    if (shown.kind === 'image') return <Text dimColor>{`Image ${shown.path}: open the web view to see it.`}</Text>
+    return (
+      <Box flexDirection="column">
+        {shown.steps.map((step, index) => (
+          <Button
+            key={`step:${index}`}
+            plain
+            onPress={() => setView(v => ({ ...v, focus: { ...focus, item: step.item }, selection: { anchor: step.lines.start, cursor: step.lines.end }, composer: null }))}
+          >
+            {`${index + 1}. `}
+            <Text dimColor>{step.text}</Text>
+          </Button>
+        ))}
+      </Box>
+    )
+  }
 
   const code = lines.length ? (
     codeView(ui, {
@@ -180,8 +207,8 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
           back
         </Button>
         {point ? (
-          <Button key="chunk-reviewed" hotkey="x" onPress={() => act(() => service.user.setChunkReviewed(point.id, active, !isChunkReviewed(point, active)))}>
-            {isChunkReviewed(point, active) ? '☑ Chunk reviewed' : '☐ Chunk reviewed'}
+          <Button key="item-reviewed" hotkey="x" onPress={() => act(() => service.user.setItemReviewed(point.id, active, !isItemReviewed(point, active)))}>
+            {isItemReviewed(point, active) ? '☑ Item reviewed' : '☐ Item reviewed'}
           </Button>
         ) : null}
         {point ? (
@@ -189,14 +216,14 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
             {point.reviewed ? '☑ Point reviewed' : '☐ Point reviewed'}
           </Button>
         ) : null}
-        {point && point.chunks.length > 1 ? (
-          <Button key="previous-chunk" hotkey="p" plain onPress={() => goToChunk((active - 1 + point.chunks.length) % point.chunks.length)}>
-            previous chunk
+        {point && active > 0 ? (
+          <Button key="previous-item" hotkey="p" plain onPress={() => goToItem(active - 1)}>
+            previous item
           </Button>
         ) : null}
-        {point && point.chunks.length > 1 ? (
-          <Button key="next-chunk" hotkey="n" plain onPress={() => goToChunk((active + 1) % point.chunks.length)}>
-            next chunk
+        {point && active < point.items.length - 1 ? (
+          <Button key="next-item" hotkey="n" plain onPress={() => goToItem(active + 1)}>
+            next item
           </Button>
         ) : null}
         {test ? (
@@ -219,33 +246,20 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
         <Box flexDirection="column">
           <Text weight="bold">{`#${point.rank} ${point.title}`}</Text>
           <Text dimColor>{point.explanation}</Text>
-          {point.chunks.map((other, index) => (
-            <Box key={`chunk:${index}`} flexDirection="column">
-              <Button key={`chunk:${index}`} plain dimColor={index !== active} onPress={() => goToChunk(index)}>
-                {`${index === active ? '▾' : '▸'} ${check(isChunkReviewed(point, index))} ${index + 1}/${point.chunks.length} ${other.title} `}
-                <Text dimColor>{`${other.file}:${other.range.start}-${other.range.end}`}</Text>
+          {point.items.map((other, index) => (
+            <Box key={`item:${index}`} flexDirection="column">
+              <Button key={`item:${index}`} plain dimColor={index !== active} onPress={() => goToItem(index)}>
+                {`${index === active ? '▾' : '▸'} ${check(isItemReviewed(point, index))} ${index + 1}/${point.items.length} ${other.title} `}
+                <Text dimColor>{itemPlace(other)}</Text>
               </Button>
-              {index === active ? <Text dimColor>{other.note}</Text> : null}
-              {index === active ? code : null}
+              {index === active && 'note' in other && other.note ? <Text dimColor>{other.note}</Text> : null}
+              {index === active ? itemBody(other) : null}
             </Box>
-          ))}
-          {point.steps?.length ? <Text weight="bold">Walkthrough</Text> : null}
-          {(point.steps ?? []).map((step, index) => (
-            <Button
-              key={`step:${index}`}
-              plain
-              onPress={() =>
-                setView(v => ({ ...v, focus: { ...focus, chunk: step.chunk }, selection: { anchor: step.lines.start, cursor: step.lines.end }, composer: null }))
-              }
-            >
-              {`${index + 1}. `}
-              <Text dimColor>{step.text}</Text>
-            </Button>
           ))}
         </Box>
       ) : (
         <Box flexDirection="column">
-          <Text>{target.title}</Text>
+          <Text>{target?.title ?? ''}</Text>
           {code}
         </Box>
       )}

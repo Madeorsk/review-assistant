@@ -5,7 +5,7 @@ export const aReviewPoint = (overrides: Partial<ReviewPoint> = {}) => ({
   rank: 1,
   title: 'Sessions expire',
   explanation: 'Expired tokens are rejected before any lookup.',
-  chunks: [{ title: 'Chunk title', file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks session tokens' }],
+  items: [{ kind: 'code', title: 'Chunk title', file: 'src/auth.ts', range: { start: 10, end: 20 }, note: 'Checks session tokens' }],
   reviewed: false,
   ...overrides,
 } satisfies ReviewPoint)

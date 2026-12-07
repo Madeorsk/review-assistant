@@ -1,11 +1,12 @@
-import { isChunkReviewed, isUnchangedChunk, type Chunk, type DiffFile, type LineRange, type Review, type ReviewPoint as Point } from '@review-assistant/core'
-import { memo, useEffect, useRef, useState } from 'react'
+import { isItemReviewed, isUnchangedChunk, type CodeItem, type DiffFile, type Item, type LineRange, type Review, type ReviewPoint as Point } from '@review-assistant/core'
+import { memo, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { scrollIntoViewSteady } from '@/lib/scroll'
 import { cn } from '@/lib/utils'
 import { api, useFileText } from '../api.ts'
 import { Check } from './Check.tsx'
-import { Diagram } from './Diagram.tsx'
 import { CommentableCode } from './CommentableCode.tsx'
+import { Diagram } from './Diagram.tsx'
+import { Markdown } from './Markdown.tsx'
 import type { Navigation } from './navigation.ts'
 import { OpenInEditor } from './OpenInEditor.tsx'
 import { useNavigableCard } from './useNavigation.ts'
@@ -19,89 +20,124 @@ type Shared = {
   act: (action: () => Promise<unknown>) => void
 }
 
-/** A point item checked on its own: one of its chunks, or its diagram and walkthrough. */
-export type PointItem = { chunk: number } | { visuals: true }
-
 const FOCUS_RING = 'outline-2 outline-offset-2 outline-primary'
 
-const ChunkCard = ({
-  chunk,
-  step,
-  total,
-  focused,
-  reviewed,
-  onCheck,
-  commentSignal,
+const KIND_LABEL: Record<Item['kind'], string> = { code: 'code', diagram: 'diagram', image: 'image', text: 'text', walkthrough: 'walkthrough' }
+
+/** How long after a press a new focus counts as made by the pointer, which leaves the scroll where it is. */
+const POINTER_FOCUS_MS = 500
+
+let pressedAt = -Infinity
+
+/** Scrolls `element` into view unless the focus came from a press, the pressed element being in view already. */
+const scrollToFocused = (element: HTMLElement) => (performance.now() - pressedAt < POINTER_FOCUS_MS ? undefined : scrollIntoViewSteady(element))
+
+type CardProps = {
+  item: Item
+  index: number
+  total: number
+  focused: boolean
+  reviewed: boolean
+  onCheck: (checked: boolean) => void
+  /** Line under the title, e.g. the file and lines of a code item. */
+  subtitle?: ReactNode
+  /** Buttons beside the check. */
+  actions?: ReactNode
+  /** Outlines the card while a walkthrough step lights it. */
+  lit?: boolean
+  cardRef?: RefObject<HTMLElement | null>
+  children: ReactNode
+}
+
+/** The frame every item shares: its number, title, kind, check and note, focused with an outline and scrolled to. */
+const ItemCard = ({ item, index, total, focused, reviewed, onCheck, subtitle, actions, lit, cardRef, children }: CardProps) => {
+  const ownRef = useRef<HTMLElement>(null)
+  const ref = cardRef ?? ownRef
+
+  useEffect(() => {
+    if (focused && ref.current) return scrollToFocused(ref.current)
+  }, [focused])
+
+  return (
+    <section
+      ref={ref}
+      data-item={index}
+      aria-label={`Item ${index + 1} of ${total}: ${item.title}`}
+      aria-current={focused || undefined}
+      className={cn('grid scroll-mt-6 gap-2 rounded-xl border bg-card p-3 transition-shadow', lit && 'ring-2 ring-amber-400/60', focused && FOCUS_RING)}
+    >
+      <header className="grid gap-1">
+        <div className="flex items-center gap-2.5">
+          <span className="rounded-full border px-2 font-mono text-[11px] leading-5 text-muted-foreground">{`${index + 1}/${total}`}</span>
+          <h3 className="text-base leading-6 font-semibold tracking-tight">{item.title}</h3>
+          <span className="text-[11px] tracking-wide text-muted-foreground uppercase">{KIND_LABEL[item.kind]}</span>
+          <span className="ml-auto flex items-center gap-3">
+            {actions}
+            <Check label="Reviewed" name="Item reviewed" checked={reviewed} onChange={onCheck} />
+          </span>
+        </div>
+        {subtitle}
+        {'note' in item && item.note ? <p className="text-sm text-muted-foreground">{item.note}</p> : null}
+      </header>
+      {children}
+    </section>
+  )
+}
+
+const CodeItemCard = ({
+  item,
   highlight,
+  commentSignal,
   review,
   files,
   navigation,
   openInEditor,
   act,
-}: Shared & {
-  chunk: Chunk
-  step: number
-  total: number
-  focused: boolean
-  reviewed: boolean
-  onCheck: (checked: boolean) => void
-  commentSignal?: number
-  highlight?: LineRange
-}) => {
-  const text = useFileText(chunk.file, review.head)
-  const { cardRef, onView } = useNavigableCard(navigation, chunk.file)
-  const label = `${chunk.file}:${chunk.range.start}-${chunk.range.end}`
-
-  useEffect(() => {
-    if (focused && cardRef.current) return scrollIntoViewSteady(cardRef.current)
-  }, [focused])
-
+  ...card
+}: Shared & Omit<CardProps, 'item' | 'children' | 'cardRef' | 'subtitle' | 'actions' | 'lit'> & { item: CodeItem; highlight?: LineRange; commentSignal?: number }) => {
+  const text = useFileText(item.file, review.head)
+  const { cardRef, onView } = useNavigableCard(navigation, item.file)
   return (
-    <section
-      ref={cardRef}
-      aria-label={`Chunk ${step} of ${total}: ${label}`}
-      aria-current={focused || undefined}
-      className={cn('grid scroll-mt-6 gap-2 rounded-xl border bg-card p-3 transition-shadow', highlight && 'ring-2 ring-amber-400/60', focused && FOCUS_RING)}
+    <ItemCard
+      {...card}
+      item={item}
+      cardRef={cardRef}
+      lit={!!highlight}
+      subtitle={
+        <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+          {`${item.file}:${item.range.start}-${item.range.end}`}
+          {isUnchangedChunk(files, item) ? <span className="rounded-full bg-muted px-2 font-sans text-[11px] leading-5">context</span> : null}
+        </span>
+      }
+      actions={openInEditor ? <OpenInEditor file={item.file} line={item.range.start} /> : null}
     >
-      <header className="grid gap-1">
-        <div className="flex items-center gap-2.5">
-          <span className="rounded-full border px-2 font-mono text-[11px] leading-5 text-muted-foreground">{`${step}/${total}`}</span>
-          <h3 className="text-base leading-6 font-semibold tracking-tight">{chunk.title}</h3>
-          {isUnchangedChunk(files, chunk) ? <span className="rounded-full bg-muted px-2 text-[11px] leading-5 text-muted-foreground">context</span> : null}
-          <span className="ml-auto flex items-center gap-3">
-            {openInEditor ? <OpenInEditor file={chunk.file} line={chunk.range.start} /> : null}
-            <Check label="Chunk reviewed" checked={reviewed} onChange={onCheck} />
-          </span>
-        </div>
-        <span className="font-mono text-xs text-muted-foreground">{label}</span>
-        <p className="text-sm text-muted-foreground">{chunk.note}</p>
-      </header>
       {text === undefined ? null : (
         <CommentableCode
           review={review}
-          file={chunk.file}
+          file={item.file}
           text={text}
-          hunks={files.find(file => file.path === chunk.file)?.hunks ?? []}
-          range={chunk.range}
-          extensions={navigation?.extensionsFor(chunk.file)}
+          hunks={files.find(file => file.path === item.file)?.hunks ?? []}
+          range={item.range}
+          extensions={navigation?.extensionsFor(item.file)}
           onView={onView}
           act={act}
           commentSignal={commentSignal}
           highlight={highlight}
         />
       )}
-    </section>
+    </ItemCard>
   )
 }
 
 /**
- * A review point: title, explanation, reviewed check, then each chunk as code limited to its lines,
- * where lines can be selected to comment and threads show under their lines.
- * Each chunk, and the diagram with its walkthrough, has its own check, through `onCheckItem` when given. Nothing collapses once checked.
- * The point's check (through `onCheck` when given) checks every item; the point is reviewed once all are.
- * Not `focused`, it fades; a press focuses it. Focused, the header stands out, or `focusedChunk`'s card, or the visuals with `focusedVisuals`, each scrolled into view.
- * Each new `commentSignal` opens a comment on the whole focused chunk, the first by default.
- * With a diagram or walkthrough steps, they sit in a sticky column beside the chunks; Left and Right step while focused, outside code.
+ * A review point: title, explanation, reviewed check, then its items in order, each a card checked on its own:
+ * code limited to its lines (select lines to comment, threads under their lines), a diagram, an image, Markdown text, or a walkthrough.
+ * Playing a walkthrough lights lines of the point's code items and boxes of its own diagram.
+ * The point's check (through `onCheck` when given) checks every item; the point is reviewed once all are. Items check through `onCheckItem` when given.
+ * Not `focused`, it fades. A press on an item focuses that item, elsewhere the point. Focused, the header stands out, or the `focusedItem` card,
+ * each scrolled into view unless focused by a press.
+ * Each new `commentSignal` opens a comment on the focused code item, the first code item by default.
+ * While focused, Left and Right step the focused walkthrough, or the point's first one, outside code.
  */
 export const ReviewPoint = memo(function ReviewPoint({
   point,
@@ -109,60 +145,64 @@ export const ReviewPoint = memo(function ReviewPoint({
   onFocus,
   onCheck,
   onCheckItem,
-  focusedChunk,
-  focusedVisuals = false,
+  focusedItem,
   commentSignal,
   ...shared
 }: Shared & {
   point: Point
   focused?: boolean
-  onFocus?: (pointId: string) => void
+  onFocus?: (pointId: string, item?: number) => void
   onCheck?: (pointId: string, checked: boolean) => void
-  onCheckItem?: (pointId: string, item: PointItem, checked: boolean) => void
-  focusedChunk?: number
-  focusedVisuals?: boolean
+  onCheckItem?: (pointId: string, item: number, checked: boolean) => void
+  focusedItem?: number
   commentSignal?: number
 }) {
   const article = useRef<HTMLElement>(null)
-  const visualsBox = useRef<HTMLElement>(null)
-  const [step, setStep] = useState<number | null>(null)
-  const steps = point.steps ?? []
-  const active = step === null ? undefined : steps[step]
-  const hasVisuals = !!point.diagram || steps.length > 0
-  const headerFocused = focused && focusedChunk === undefined && !focusedVisuals
+  const [walk, setWalk] = useState<{ item: number; step: number | null }>()
+  const { items } = point
+  const walking = walk && items[walk.item]?.kind === 'walkthrough' ? items[walk.item] : undefined
+  const active = walking?.kind === 'walkthrough' && walk?.step != null ? walking.steps[walk.step] : undefined
+  const headerFocused = focused && focusedItem === undefined
+  const commentTarget = focusedItem !== undefined && items[focusedItem]?.kind === 'code' ? focusedItem : items.findIndex(item => item.kind === 'code')
+  const stepped = focusedItem !== undefined && items[focusedItem]?.kind === 'walkthrough' ? focusedItem : items.findIndex(item => item.kind === 'walkthrough')
 
-  const checkItem = (item: PointItem, checked: boolean) =>
-    onCheckItem ? onCheckItem(point.id, item, checked) : shared.act(() => api.setReviewed(point.id, checked, item))
+  const checkItem = (index: number, checked: boolean) =>
+    onCheckItem ? onCheckItem(point.id, index, checked) : shared.act(() => api.setReviewed(point.id, checked, index))
 
   useEffect(() => {
-    if (!focused || !steps.length) return
+    const walkthrough = items[stepped]
+    if (!focused || walkthrough?.kind !== 'walkthrough') return
+    const last = walkthrough.steps.length - 1
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return
       const target = event.target
       if (target instanceof Element && target.closest('input, textarea, select, .cm-editor')) return
-      if (event.key === 'ArrowRight') setStep(current => (current === null ? 0 : Math.min(current + 1, steps.length - 1)))
-      else if (event.key === 'ArrowLeft') setStep(current => (current ? current - 1 : current))
+      const current = walk?.item === stepped ? walk.step : null
+      if (event.key === 'ArrowRight') setWalk({ item: stepped, step: current === null ? 0 : Math.min(current + 1, last) })
+      else if (event.key === 'ArrowLeft') setWalk({ item: stepped, step: current ? current - 1 : current })
       else return
       event.preventDefault()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [focused, steps.length])
+  }, [focused, stepped, items, walk])
 
   useEffect(() => {
-    if (headerFocused && onFocus && article.current) return scrollIntoViewSteady(article.current)
+    if (headerFocused && onFocus && article.current) return scrollToFocused(article.current)
   }, [headerFocused])
-
-  useEffect(() => {
-    if (focused && focusedVisuals && visualsBox.current) return scrollIntoViewSteady(visualsBox.current, 'nearest')
-  }, [focused, focusedVisuals])
 
   return (
     <article
       ref={article}
       aria-label={point.title}
       aria-current={focused || undefined}
-      onMouseDown={() => !focused && onFocus?.(point.id)}
+      onMouseDown={event => {
+        if (!onFocus || !(event.target instanceof Element)) return
+        const card = event.target.closest<HTMLElement>('[data-item]')
+        if (!card && focused && !event.target.closest('header')) return
+        pressedAt = performance.now()
+        onFocus(point.id, card ? Number(card.dataset.item) : undefined)
+      }}
       className={cn(
         'grid scroll-mt-6 gap-4 border-l-4 pl-5 transition-opacity duration-200',
         focused ? 'border-primary opacity-100' : 'cursor-pointer border-transparent opacity-35 hover:opacity-70',
@@ -177,38 +217,60 @@ export const ReviewPoint = memo(function ReviewPoint({
         </div>
         <p className="max-w-[70ch] text-sm text-muted-foreground">{point.explanation}</p>
       </header>
-      <div className={cn('grid gap-4', hasVisuals && 'xl:grid-cols-[minmax(0,1fr)_minmax(20rem,28rem)] xl:items-start')}>
-        {hasVisuals ? (
-          <aside
-            ref={visualsBox}
-            aria-label="Diagram and walkthrough"
-            aria-current={(focused && focusedVisuals) || undefined}
-            className={cn('grid scroll-mt-6 gap-3 rounded-xl xl:sticky xl:top-4 xl:order-last', focused && focusedVisuals && FOCUS_RING)}
-          >
-            <div className="flex items-center justify-between px-1 text-sm">
-              <span className="font-medium">Diagram and walkthrough</span>
-              <Check label="Diagram reviewed" checked={!!point.visualsReviewed} onChange={checked => checkItem({ visuals: true }, checked)} />
-            </div>
-            {point.diagram ? <Diagram svg={point.diagram} nodes={active?.nodes} edges={active?.edges} /> : null}
-            {steps.length ? <Walkthrough steps={steps} step={step} onStep={setStep} /> : null}
-          </aside>
-        ) : null}
-        <div className="grid min-w-0 gap-4">
-          {point.chunks.map((chunk, index) => (
-            <ChunkCard
-              key={`${index}:${chunk.file}:${chunk.range.start}`}
-              chunk={chunk}
-              step={index + 1}
-              total={point.chunks.length}
-              focused={focused && focusedChunk === index}
-              reviewed={isChunkReviewed(point, index)}
-              onCheck={checked => checkItem({ chunk: index }, checked)}
-              commentSignal={index === (focusedChunk ?? 0) ? commentSignal : undefined}
-              highlight={active?.chunk === index ? active.lines : undefined}
-              {...shared}
-            />
-          ))}
-        </div>
+      <div className="grid min-w-0 gap-4">
+        {items.map((item, index) => {
+          const card = {
+            index,
+            total: items.length,
+            focused: focused && focusedItem === index,
+            reviewed: isItemReviewed(point, index),
+            onCheck: (checked: boolean) => checkItem(index, checked),
+          }
+          const key = `${index}:${item.kind}:${item.title}`
+          if (item.kind === 'code') {
+            return (
+              <CodeItemCard
+                key={key}
+                {...card}
+                {...shared}
+                item={item}
+                highlight={active?.item === index ? active.lines : undefined}
+                commentSignal={index === commentTarget ? commentSignal : undefined}
+              />
+            )
+          }
+          if (item.kind === 'diagram') {
+            return (
+              <ItemCard key={key} {...card} item={item}>
+                <Diagram svg={item.svg} />
+              </ItemCard>
+            )
+          }
+          if (item.kind === 'image') {
+            return (
+              <ItemCard key={key} {...card} item={item}>
+                <img src={`/api/image?path=${encodeURIComponent(item.path)}`} alt={item.title} loading="lazy" className="max-h-[70vh] justify-self-start rounded-lg border" />
+              </ItemCard>
+            )
+          }
+          if (item.kind === 'text') {
+            return (
+              <ItemCard key={key} {...card} item={item}>
+                <Markdown source={item.markdown} />
+              </ItemCard>
+            )
+          }
+          const step = walk?.item === index ? walk.step : null
+          const current = step === null ? undefined : item.steps[step]
+          return (
+            <ItemCard key={key} {...card} item={item}>
+              <div className="grid gap-3">
+                {item.svg ? <Diagram svg={item.svg} nodes={current?.nodes} edges={current?.edges} /> : null}
+                <Walkthrough steps={item.steps} step={step} onStep={next => setWalk({ item: index, step: next })} />
+              </div>
+            </ItemCard>
+          )
+        })}
       </div>
     </article>
   )

@@ -32,8 +32,8 @@ export const api = {
   validate: (threadId: string) => post(`/api/threads/${threadId}/validate`),
   setApplyNow: (threadId: string, applyNow: boolean) => post(`/api/threads/${threadId}/apply-now`, { applyNow }),
   solve: (threadId: string) => post(`/api/threads/${threadId}/solve`),
-  /** Checks a whole point, or with `item` one of its chunks or its visuals. */
-  setReviewed: (pointId: string, reviewed: boolean, item: { chunk: number } | { visuals: true } | {} = {}) => post('/api/reviewed', { id: pointId, reviewed, ...item }),
+  /** Checks a whole point, or with `item` one of its items. */
+  setReviewed: (pointId: string, reviewed: boolean, item?: number) => post('/api/reviewed', item === undefined ? { id: pointId, reviewed } : { id: pointId, reviewed, item }),
   setVerdict: (testId: string, verdict: 'none' | 'ok') => post(`/api/tests/${testId}/verdict`, { verdict }),
   challenge: (testId: string, input: { kind: Thread['kind']; applyNow: boolean; text: string }) => post(`/api/tests/${testId}/challenge`, input),
   submitBatch: () => post('/api/batches'),

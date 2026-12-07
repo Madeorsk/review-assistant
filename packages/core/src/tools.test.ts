@@ -6,7 +6,8 @@ import { setupService } from './testing/service-setup.ts'
 const dataOf = (text: string) => JSON.parse(text.slice(text.indexOf('\n{') + 1))
 
 const anchor = { file: 'a.ts', range: { start: 2, end: 2 }, snippet: 'TWO' }
-const point = { rank: 1, title: 'Uppercase', explanation: 'The value is uppercased.', chunks: [{ title: 'Chunk title', file: 'a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' }] }
+const code = { kind: 'code' as const, title: 'Chunk title', file: 'a.ts', range: { start: 2, end: 2 }, note: 'Uppercases the value' }
+const point = { rank: 1, title: 'Uppercase', explanation: 'The value is uppercased.', items: [code] }
 
 describe('agent tools', () => {
   it('describe their input as a JSON Schema object', () => {
@@ -54,13 +55,13 @@ describe('agent tools', () => {
     ])
   })
 
-  it('keep the id but uncheck a review point set again with changed chunks', async () => {
+  it('keep the id but uncheck a review point set again with changed items', async () => {
     const { call, service } = setupService()
     await call('start_review')
     await call('set_review_points', { points: [point] })
     const [{ id }] = (await service.read())!.points
     await service.user.setReviewed(id, true)
-    await call('set_review_points', { points: [{ ...point, chunks: [{ ...point.chunks[0], range: { start: 1, end: 2 } }] }] })
+    await call('set_review_points', { points: [{ ...point, items: [{ ...code, range: { start: 1, end: 2 } }] }] })
     expect((await service.read())!.points[0]).toMatchObject({ id, reviewed: false })
   })
 
@@ -122,26 +123,40 @@ describe('agent tools', () => {
     expect((await service.read())!.threads[0].status).toBe('open')
   })
 
-  it('take a diagram and walkthrough steps with the points, refusing a step outside its chunk', async () => {
+  it('take items of every kind, refusing a walkthrough step outside its code item', async () => {
     const { call, service } = setupService()
     await call('start_review')
-    const steps = [{ text: 'Uppercased here', chunk: 0, lines: { start: 2, end: 2 }, nodes: ['upper'] }]
-    expect((await call('set_review_points', { points: [{ ...point, diagram: '<svg viewBox="0 0 1 1"/>', steps }] })).isError).toBeUndefined()
-    expect((await service.read())!.points[0]).toMatchObject({ diagram: '<svg viewBox="0 0 1 1"/>', steps })
+    const steps = [{ text: 'Uppercased here', item: 0, lines: { start: 2, end: 2 }, nodes: ['upper'] }]
+    const items = [
+      code,
+      { kind: 'diagram', title: 'Flow', svg: '<svg viewBox="0 0 1 1"/>' },
+      { kind: 'image', title: 'Screen', path: 'docs/screen.png' },
+      { kind: 'text', title: 'Why', markdown: 'Names must shout.' },
+      { kind: 'walkthrough', title: 'Run', steps },
+    ]
+    expect((await call('set_review_points', { points: [{ ...point, items }] })).isError).toBeUndefined()
+    expect((await service.read())!.points[0].items).toEqual(items)
 
-    const result = await call('set_review_points', { points: [{ ...point, steps: [{ ...steps[0], lines: { start: 1, end: 3 } }] }] })
-    expect(result).toMatchObject({ isError: true, text: expect.stringContaining('inside chunk 0') })
+    const result = await call('set_review_points', { points: [{ ...point, items: [code, { kind: 'walkthrough', title: 'Run', steps: [{ ...steps[0], lines: { start: 1, end: 3 } }] }] }] })
+    expect(result).toMatchObject({ isError: true, text: expect.stringContaining('inside item 0') })
   })
 
-  it('uncheck review points whose chunks a fix moved', async () => {
+  it('refuse text too long to read at a glance', async () => {
+    const { call } = setupService()
+    await call('start_review')
+    const long = Array.from({ length: 41 }, () => 'word').join(' ')
+    expect(await call('set_review_points', { points: [{ ...point, explanation: long }] })).toMatchObject({ isError: true, text: expect.stringContaining('under 40 words') })
+  })
+
+  it('uncheck review points whose items a fix moved', async () => {
     const { call, service } = setupService()
     await call('start_review')
     await call('set_review_points', { points: [point] })
     const [{ id }] = (await service.read())!.points
     await service.user.setReviewed(id, true)
-    const chunks = [{ ...point.chunks[0], range: { start: 3, end: 4 } }]
-    await call('update_review_points', { points: [{ id, chunks }] })
-    expect((await service.read())!.points[0]).toMatchObject({ chunks, reviewed: false })
+    const items = [{ ...code, range: { start: 3, end: 4 } }]
+    await call('update_review_points', { points: [{ id, items }] })
+    expect((await service.read())!.points[0]).toMatchObject({ items, reviewed: false })
   })
 
   it('reject invalid input without running', async () => {

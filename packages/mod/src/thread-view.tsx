@@ -8,8 +8,8 @@ export const threadBadges = (thread: Thread) =>
     .join(' · ')
 
 /**
- * Draws a thread: badges, the snippet it was opened on, its messages, and while not solved, its actions.
- * A solved thread is read-only. Element keys start with `thread:<id>:`.
+ * Draws a thread: badges, its messages and its actions. A solved thread folds into one read-only line with its first message.
+ * Element keys start with `thread:<id>:`.
  */
 export const threadView = (
   ui: Ui,
@@ -26,43 +26,42 @@ export const threadView = (
   const { Box, Text, Button, Input } = ui
   const { thread } = props
   const key = (name: string) => `thread:${thread.id}:${name}`
-  const isSolved = thread.status === 'solved'
+  if (thread.status === 'solved') {
+    return (
+      <Text key={key('solved')} dimColor wrap="truncate-end">
+        {`✓ Resolved · ${props.anchor} · ${thread.messages[0]?.text ?? ''}`}
+      </Text>
+    )
+  }
   return (
     <Box key={key('box')} flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
       <Text dimColor>
         {`${props.anchor} · ${threadBadges(thread)}`}
       </Text>
-      {isSolved && 'snippet' in thread.anchor && thread.anchor.snippet ? (
-        <Text dimColor italic>
-          {thread.anchor.snippet}
-        </Text>
-      ) : null}
       {thread.messages.map(message => (
         <Text>
           <Text weight="bold" color={message.author === 'agent' ? 'claude' : 'text'}>{`${message.author}: `}</Text>
           {message.text}
         </Text>
       ))}
-      {isSolved ? null : (
-        <Box key={key('actions')} flexDirection="column">
-          <Input key={key('reply')} placeholder="Reply" submitLabel="Send" rows={2} onSubmit={text => text.trim() && props.onReply(text)} />
-          <Box flexDirection="row" gap={2}>
-            {thread.status === 'proposed' ? (
-              <Button key={key('validate')} variant="primary" onPress={props.onValidate}>
-                Validate proposal
-              </Button>
-            ) : null}
-            {thread.kind === 'live' ? (
-              <Button key={key('apply-now')} onPress={() => props.onApplyNow(!thread.applyNow)}>
-                {thread.applyNow ? 'Wait for validation' : 'Apply now'}
-              </Button>
-            ) : null}
-            <Button key={key('solve')} dimColor onPress={props.onSolve}>
-              {thread.status === 'draft' ? 'Discard' : 'Resolve'}
+      <Box key={key('actions')} flexDirection="column">
+        <Input key={key('reply')} placeholder="Reply" submitLabel="Send" rows={2} onSubmit={text => text.trim() && props.onReply(text)} />
+        <Box flexDirection="row" gap={2}>
+          {thread.status === 'proposed' ? (
+            <Button key={key('validate')} variant="primary" onPress={props.onValidate}>
+              Validate proposal
             </Button>
-          </Box>
+          ) : null}
+          {thread.kind === 'live' ? (
+            <Button key={key('apply-now')} onPress={() => props.onApplyNow(!thread.applyNow)}>
+              {thread.applyNow ? 'Wait for validation' : 'Apply now'}
+            </Button>
+          ) : null}
+          <Button key={key('solve')} dimColor onPress={props.onSolve}>
+            {thread.status === 'draft' ? 'Discard' : 'Resolve'}
+          </Button>
         </Box>
-      )}
+      </Box>
     </Box>
   )
 }

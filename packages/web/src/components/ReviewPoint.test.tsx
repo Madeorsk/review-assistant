@@ -1,4 +1,4 @@
-import { parseDiff, type Review, type ReviewPoint as Point } from '@review-assistant/core'
+import { parseDiff, type Item, type Review, type ReviewPoint as Point } from '@review-assistant/core'
 import { EditorView } from '@codemirror/view'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -12,15 +12,15 @@ const TEXTS: Record<string, string> = {
 
 const files = parseDiff(['diff --git a/src/a.ts b/src/a.ts', '--- a/src/a.ts', '+++ b/src/a.ts', '@@ -1,3 +1,3 @@', ' const a = 1', '-const b = 2', '+const b = 3', ' export { a, b }', ''].join('\n'))
 
+const bump: Item = { kind: 'code', title: 'Bump b', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'New value' }
+const log: Item = { kind: 'code', title: 'Log b', file: 'src/b.ts', range: { start: 2, end: 2 }, note: 'Logged here' }
+
 const point: Point = {
   id: 'p1',
   rank: 1,
   title: 'b becomes 3',
   explanation: 'The constant b changes and its caller logs it.',
-  chunks: [
-    { title: 'Bump b', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'New value' },
-    { title: 'Log b', file: 'src/b.ts', range: { start: 2, end: 2 }, note: 'Logged here' },
-  ],
+  items: [bump, log],
   reviewed: false,
 }
 
@@ -47,33 +47,54 @@ const show = (overrides: Partial<Parameters<typeof ReviewPoint>[0]> = {}) => {
   return { act }
 }
 
-const card = (step: number) => screen.getByRole('region', { name: new RegExp(`^Chunk ${step} of 2`) })
+const withItems = (items: Item[]) => ({ point: { ...point, items } })
+const card = (index: number) => screen.getByRole('region', { name: new RegExp(`^Item ${index} of \\d+`) })
 const codeLines = (element: HTMLElement) => [...element.querySelectorAll('.cm-line')].map(line => line.textContent)
 
 describe('ReviewPoint', () => {
-  it('shows the title, the explanation, then each chunk in order with its title, file, lines and note', () => {
+  it('shows the title, the explanation, then each item in order with its title, kind and note', () => {
     show()
     expect(screen.getByRole('heading', { name: '#1 b becomes 3' })).toBeInTheDocument()
     expect(screen.getByText('The constant b changes and its caller logs it.')).toBeInTheDocument()
     expect(within(card(1)).getByRole('heading', { name: 'Bump b' })).toBeInTheDocument()
+    expect(within(card(1)).getByText('code')).toBeInTheDocument()
     expect(within(card(2)).getByRole('heading', { name: 'Log b' })).toBeInTheDocument()
     expect(within(card(1)).getByText('src/a.ts:2-2')).toBeInTheDocument()
     expect(within(card(1)).getByText('New value')).toBeInTheDocument()
-    expect(within(card(2)).getByText('src/b.ts:2-2')).toBeInTheDocument()
     expect(card(1).compareDocumentPosition(card(2)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('limits each chunk to its lines, with the git change', async () => {
+  it('limits each code item to its lines, with the git change', async () => {
     show()
     await waitFor(() => expect(codeLines(card(1))).toEqual(['const b = 3']))
     expect(within(card(1)).getByLabelText('Removed lines')).toHaveTextContent('const b = 2')
     await waitFor(() => expect(codeLines(card(2))).toEqual(['console.log(b)']))
   })
 
-  it('flags a chunk outside the changed lines as context', () => {
+  it('flags a code item outside the changed lines as context', () => {
     show()
     expect(within(card(2)).getByText('context')).toBeInTheDocument()
     expect(within(card(1)).queryByText('context')).not.toBeInTheDocument()
+  })
+
+  it('shows a diagram, a repo image and Markdown text as items', () => {
+    show(
+      withItems([
+        { kind: 'diagram', title: 'Who calls whom', svg: '<svg viewBox="0 0 1 1"><g id="a"/></svg>', note: 'a calls b' },
+        { kind: 'image', title: 'Login screen', path: 'docs/login.png' },
+        { kind: 'text', title: 'Before and after', markdown: '- **before**: 2\n- after: 3' },
+      ]),
+    )
+    expect(within(card(1)).getByRole('figure', { name: 'Diagram' }).querySelector('#a')).not.toBeNull()
+    expect(within(card(1)).getByText('a calls b')).toBeInTheDocument()
+    expect(within(card(2)).getByRole('img', { name: 'Login screen' })).toHaveAttribute('src', '/api/image?path=docs%2Flogin.png')
+    expect(within(card(3)).getAllByRole('listitem').map(item => item.textContent)).toEqual(['before: 2', 'after: 3'])
+  })
+
+  it('renders Markdown without scripts', () => {
+    show(withItems([{ kind: 'text', title: 'T', markdown: 'Hi <img src=x onerror="alert(1)"><script>alert(2)</script>' }]))
+    expect(card(1).querySelector('script')).toBeNull()
+    expect(card(1).querySelector('img')?.getAttribute('onerror')).toBeNull()
   })
 
   it('checks the point as reviewed', async () => {
@@ -82,7 +103,16 @@ describe('ReviewPoint', () => {
     expect(posts).toEqual([{ path: '/api/reviewed', body: { id: 'p1', reviewed: true } }])
   })
 
-  it('shows threads under the lines of the chunk they are anchored in', async () => {
+  it('checks any item on its own, a checked item staying open', async () => {
+    show({ point: { ...point, items: [bump, { kind: 'text', title: 'Why', markdown: 'Because.' }], reviewedItems: [1] } })
+    expect(within(card(2)).getByRole('checkbox', { name: 'Item reviewed' })).toBeChecked()
+    expect(within(card(2)).getByText('Because.')).toBeInTheDocument()
+
+    await userEvent.click(within(card(1)).getByRole('checkbox', { name: 'Item reviewed' }))
+    expect(posts).toEqual([{ path: '/api/reviewed', body: { id: 'p1', reviewed: true, item: 0 } }])
+  })
+
+  it('shows threads under the lines of the code item they are anchored in', async () => {
     const thread = {
       id: 'th1',
       anchor: { file: 'src/b.ts', range: { start: 2, end: 2 }, snippet: 'console.log(b)' },
@@ -97,11 +127,10 @@ describe('ReviewPoint', () => {
     expect(within(card(1)).queryByText('Why log?')).not.toBeInTheDocument()
   })
 
-  it('stays open once reviewed: explanation and chunks still shown', () => {
+  it('stays open once reviewed: explanation and items still shown', () => {
     show({ point: { ...point, reviewed: true } })
     expect(screen.getByText('The constant b changes and its caller logs it.')).toBeInTheDocument()
     expect(card(1)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Show point' })).not.toBeInTheDocument()
   })
 
   it('fades when not focused, and focuses on press', async () => {
@@ -111,48 +140,58 @@ describe('ReviewPoint', () => {
     expect(article).not.toHaveAttribute('aria-current')
     expect(article).toHaveClass('opacity-35')
     await userEvent.click(screen.getByRole('heading', { name: '#1 b becomes 3' }))
-    expect(onFocus).toHaveBeenCalled()
+    expect(onFocus).toHaveBeenLastCalledWith('p1', undefined)
+  })
+
+  it('focuses the pressed item, and the point again on a press on its header', async () => {
+    const onFocus = vi.fn()
+    show({ onFocus })
+    await userEvent.click(within(card(2)).getByText('Logged here'))
+    expect(onFocus).toHaveBeenLastCalledWith('p1', 1)
+    await userEvent.click(screen.getByText('The constant b changes and its caller logs it.'))
+    expect(onFocus).toHaveBeenLastCalledWith('p1', undefined)
   })
 
   it('floats the comment box over the code without moving any line, and closes it on Escape', async () => {
-    show({ point: { ...point, chunks: [{ title: 'Chunk title', file: 'src/a.ts', range: { start: 1, end: 5 }, note: 'All' }] } })
-    const chunk = screen.getByRole('region', { name: /^Chunk 1 of 1/ })
-    await waitFor(() => expect(chunk.querySelectorAll('.cm-line')).toHaveLength(5))
-    const view = EditorView.findFromDOM(chunk.querySelector('.cm-editor') as HTMLElement)!
+    show(withItems([{ ...bump, range: { start: 1, end: 5 } }]))
+    const item = card(1)
+    await waitFor(() => expect(item.querySelectorAll('.cm-line')).toHaveLength(5))
+    const view = EditorView.findFromDOM(item.querySelector('.cm-editor') as HTMLElement)!
     act(() => view.dispatch({ selection: { anchor: view.state.doc.line(2).from, head: view.state.doc.line(2).to }, userEvent: 'select' }))
 
-    const box = await within(chunk).findByLabelText('Comment')
-    expect(chunk.querySelector('.cm-content')).not.toContainElement(box)
+    const box = await within(item).findByLabelText('Comment')
+    expect(item.querySelector('.cm-content')).not.toContainElement(box)
     expect(box.closest('.cm-tooltip')).not.toBeNull()
-    const lines = [...chunk.querySelectorAll('.cm-line')]
+    const lines = [...item.querySelectorAll('.cm-line')]
     expect(lines[1].nextElementSibling).toBe(lines[2])
 
     fireEvent.keyDown(box, { key: 'Escape' })
-    await waitFor(() => expect(within(chunk).queryByLabelText('Comment')).not.toBeInTheDocument())
+    await waitFor(() => expect(within(item).queryByLabelText('Comment')).not.toBeInTheDocument())
   })
 
-  describe('walkthrough', () => {
-    const diagram = '<svg viewBox="0 0 10 10"><g id="value"><rect width="4" height="4"/></g><path id="log" d="M4 2 L9 2"/><g id="caller"><rect x="6" width="4" height="4"/></g></svg>'
+  describe('walkthrough item', () => {
+    const svg = '<svg viewBox="0 0 10 10"><g id="value"><rect width="4" height="4"/></g><path id="log" d="M4 2 L9 2"/><g id="caller"><rect x="6" width="4" height="4"/></g></svg>'
     const steps = [
-      { text: 'b now holds 3', chunk: 0, lines: { start: 2, end: 2 }, nodes: ['value'] },
-      { text: 'the caller logs it', chunk: 1, lines: { start: 2, end: 2 }, nodes: ['caller'], edges: ['log'] },
+      { text: 'b now holds 3', item: 0, lines: { start: 2, end: 2 }, nodes: ['value'] },
+      { text: 'the caller logs it', item: 1, lines: { start: 2, end: 2 }, nodes: ['caller'], edges: ['log'] },
     ]
+    const walkthrough: Item = { kind: 'walkthrough', title: 'One run', svg, steps }
     const lit = () => [...document.querySelectorAll('.cm-step-line')].map(line => line.textContent)
 
-    it('steps through the code, lighting lines, diagram nodes and edges', async () => {
-      show({ point: { ...point, diagram, steps } })
+    it('steps through the code items, lighting lines, and its diagram nodes and edges', async () => {
+      show(withItems([bump, log, walkthrough]))
       await waitFor(() => expect(card(2).querySelectorAll('.cm-line')).toHaveLength(1))
       expect(screen.getByText('2 steps')).toBeInTheDocument()
 
       await userEvent.click(screen.getByRole('button', { name: 'Next step' }))
       expect(screen.getByText('b now holds 3')).toBeInTheDocument()
       expect(lit()).toEqual(['const b = 3'])
-      expect(screen.getByRole('figure', { name: 'Diagram' }).querySelector('#value')).toHaveAttribute('data-active')
+      expect(within(card(3)).getByRole('figure', { name: 'Diagram' }).querySelector('#value')).toHaveAttribute('data-active')
 
       await userEvent.click(screen.getByRole('button', { name: 'Next step' }))
       expect(screen.getByText('Step 2/2')).toBeInTheDocument()
       expect(lit()).toEqual(['console.log(b)'])
-      expect(screen.getByRole('figure', { name: 'Diagram' }).querySelector('#log')).toHaveAttribute('data-flow')
+      expect(within(card(3)).getByRole('figure', { name: 'Diagram' }).querySelector('#log')).toHaveAttribute('data-flow')
       expect(screen.getByRole('button', { name: 'Next step' })).toBeDisabled()
 
       await userEvent.click(screen.getByRole('button', { name: 'Previous step' }))
@@ -160,7 +199,7 @@ describe('ReviewPoint', () => {
     })
 
     it('steps with the Right and Left arrows while focused', async () => {
-      show({ point: { ...point, steps } })
+      show(withItems([bump, log, walkthrough]))
       await userEvent.keyboard('{ArrowRight}{ArrowRight}')
       expect(screen.getByText('the caller logs it')).toBeInTheDocument()
       await userEvent.keyboard('{ArrowLeft}')
@@ -168,7 +207,7 @@ describe('ReviewPoint', () => {
     })
 
     it('ignores the arrows when not focused', async () => {
-      show({ point: { ...point, steps }, focused: false, onFocus: () => undefined })
+      show({ ...withItems([bump, log, walkthrough]), focused: false, onFocus: () => undefined })
       await userEvent.keyboard('{ArrowRight}')
       expect(screen.getByText('2 steps')).toBeInTheDocument()
     })
@@ -176,7 +215,7 @@ describe('ReviewPoint', () => {
     it('plays the steps one after the other and stops on the last', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true })
       try {
-        show({ point: { ...point, steps } })
+        show(withItems([bump, log, walkthrough]))
         fireEvent.click(screen.getByRole('button', { name: 'Play' }))
         await act(() => vi.advanceTimersByTimeAsync(10))
         expect(screen.getByText('b now holds 3')).toBeInTheDocument()
@@ -190,23 +229,7 @@ describe('ReviewPoint', () => {
     })
   })
 
-  it('checks a chunk on its own, a checked chunk staying open', async () => {
-    show({ point: { ...point, reviewedChunks: [1] } })
-    expect(within(card(2)).getByRole('checkbox', { name: 'Chunk reviewed' })).toBeChecked()
-    expect(within(card(2)).getByText('Logged here')).toBeInTheDocument()
-    await waitFor(() => expect(card(2).querySelector('.cm-editor')).not.toBeNull())
-
-    await userEvent.click(within(card(1)).getByRole('checkbox', { name: 'Chunk reviewed' }))
-    expect(posts).toEqual([{ path: '/api/reviewed', body: { id: 'p1', reviewed: true, chunk: 0 } }])
-  })
-
-  it('checks the diagram and walkthrough on their own', async () => {
-    show({ point: { ...point, diagram: '<svg viewBox="0 0 1 1"/>' } })
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Diagram reviewed' }))
-    expect(posts).toEqual([{ path: '/api/reviewed', body: { id: 'p1', reviewed: true, visuals: true } }])
-  })
-
-  it('offers to open a chunk in the editor only when the server has one', () => {
+  it('offers to open a code item in the editor only when the server has one', () => {
     show({ openInEditor: true })
     expect(within(card(1)).getByRole('button', { name: 'Open in editor' })).toBeInTheDocument()
   })

@@ -1,4 +1,4 @@
-export type PaneFocus = { kind: 'point' | 'test'; id: string; chunk?: number }
+export type PaneFocus = { kind: 'point' | 'test'; id: string; item?: number }
 export type PaneSelection = { cursor: number; anchor?: number }
 export type PaneComposer = { kind: 'live' | 'batched'; applyNow: boolean; challenge?: boolean }
 export type PaneView = {

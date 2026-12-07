@@ -2,9 +2,8 @@ import { submitBatch } from './batch.ts'
 import type { GitReader } from './git.ts'
 import {
   carryChecks,
-  setChunkReviewed,
+  setItemReviewed,
   setPointReviewed,
-  setVisualsReviewed,
   UnknownEntryError,
   updateReviewPoints,
   updateTests,
@@ -28,7 +27,7 @@ export type ServiceDeps = {
   newId: () => string
 }
 
-type PointInput = Omit<ReviewPoint, 'id' | 'reviewed' | 'reviewedChunks' | 'visualsReviewed'>
+type PointInput = Omit<ReviewPoint, 'id' | 'reviewed' | 'reviewedItems'>
 type TestInput = Omit<TestEntry, 'id' | 'verdict'>
 
 const sameRange = (a: LineRange, b: LineRange) => a.start === b.start && a.end === b.end
@@ -64,7 +63,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
 
   /**
    * Replaces the review points. A point with the title of an existing one keeps its id,
-   * its chunks identical to checked ones stay checked, and unchanged visuals stay checked.
+   * and its items identical to checked ones stay checked.
    */
   const setReviewPoints = (points: PointInput[]) =>
     update(review => ({
@@ -175,14 +174,12 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
       onThread(threadId, thread => threads.solve(thread, text ? { ...message(text), author: 'user' } : undefined)),
     /** Checks or unchecks a review point as reviewed. */
     setReviewed: (pointId: string, reviewed: boolean) => onPoint(pointId, point => setPointReviewed(point, reviewed)),
-    /** Checks or unchecks one chunk of a point; the point is reviewed once all its items are. */
-    setChunkReviewed: (pointId: string, chunk: number, reviewed: boolean) =>
+    /** Checks or unchecks one item of a point; the point is reviewed once all its items are. */
+    setItemReviewed: (pointId: string, item: number, reviewed: boolean) =>
       onPoint(pointId, point => {
-        if (!point.chunks[chunk]) throw new UnknownEntryError('chunk', `${pointId}/${chunk}`)
-        return setChunkReviewed(point, chunk, reviewed)
+        if (!point.items[item]) throw new UnknownEntryError('item', `${pointId}/${item}`)
+        return setItemReviewed(point, item, reviewed)
       }),
-    /** Checks or unchecks the diagram and walkthrough of a point. */
-    setVisualsReviewed: (pointId: string, reviewed: boolean) => onPoint(pointId, point => setVisualsReviewed(point, reviewed)),
     /** Sends every batched comment at once. Returns the review and the batch. */
     submitBatch: async () => {
       const id = newId()

@@ -1,9 +1,9 @@
 import { batchableThreads } from './batch.ts'
 import { hunkLines, hunksOverlapping, type CodeLine, type DiffFile } from './diff.ts'
-import type { Anchor, Chunk, LineRange, Review } from './review.ts'
+import type { Anchor, CodeItem, LineRange, Review } from './review.ts'
 
-/** The entry a review UI shows in detail. On a point, `chunk` picks one of its chunks and `visuals` its diagram and walkthrough; neither is the point itself. */
-export type ReviewFocus = { kind: 'point' | 'test' | 'file'; id: string; chunk?: number; visuals?: boolean }
+/** The entry a review UI shows in detail. On a point, `item` picks one of its items; without it, the point itself. */
+export type ReviewFocus = { kind: 'point' | 'test' | 'file'; id: string; item?: number }
 
 /** What a review UI shows in detail: a file, optionally narrowed to a range. `testId` is set on a test, `reviewed` on a point. */
 export type FocusTarget = { file: string; range?: LineRange; title: string; reviewed?: boolean; testId?: string; verdict?: Review['tests'][number]['verdict'] }
@@ -20,8 +20,8 @@ export const progress = (review: Review) => ({
 /** Review points, most critical first. */
 export const rankedPoints = (review: Review) => [...review.points].sort((a, b) => a.rank - b.rank)
 
-/** True when no added or deleted line of the diff falls inside the chunk's range: a context chunk. */
-export const isUnchangedChunk = (files: readonly DiffFile[], chunk: Pick<Chunk, 'file' | 'range'>) => {
+/** True when no added or deleted line of the diff falls inside the code item's range: a context chunk. */
+export const isUnchangedChunk = (files: readonly DiffFile[], chunk: Pick<CodeItem, 'file' | 'range'>) => {
   const file = files.find(candidate => candidate.path === chunk.file)
   const inRange = (line: number) => line >= chunk.range.start && line <= chunk.range.end
   return !(file?.hunks ?? []).some(hunk => {
@@ -40,8 +40,9 @@ export const focusTarget = (review: Review, focus: ReviewFocus | null): FocusTar
   if (!focus) return undefined
   if (focus.kind === 'point') {
     const point = review.points.find(candidate => candidate.id === focus.id)
-    const chunk = point?.chunks[focus.chunk ?? 0]
-    return point && chunk && { file: chunk.file, range: chunk.range, title: `#${point.rank} ${point.title} · ${chunk.note}`, reviewed: point.reviewed }
+    const focused = focus.item === undefined ? undefined : point?.items[focus.item]
+    const code = focused?.kind === 'code' ? focused : point?.items.find(item => item.kind === 'code')
+    return point && code && { file: code.file, range: code.range, title: `#${point.rank} ${point.title} · ${code.note}`, reviewed: point.reviewed }
   }
   if (focus.kind === 'test') {
     const test = review.tests.find(candidate => candidate.id === focus.id)
@@ -71,7 +72,7 @@ export const linesFor = (files: readonly DiffFile[], target: FocusTarget, fileTe
  * Lines of a chunk only: the head lines inside its range from the diff, with deleted lines falling between them,
  * or the range from `fileText` when no hunk meets it. Never a whole file.
  */
-export const chunkLines = (files: readonly DiffFile[], chunk: Pick<Chunk, 'file' | 'range'>, fileText?: string): CodeLine[] => {
+export const chunkLines = (files: readonly DiffFile[], chunk: Pick<CodeItem, 'file' | 'range'>, fileText?: string): CodeLine[] => {
   const file = files.find(candidate => candidate.path === chunk.file)
   const hunks = file ? hunksOverlapping(file, chunk.range) : []
   const inRange = (line: number) => line >= chunk.range.start && line <= chunk.range.end

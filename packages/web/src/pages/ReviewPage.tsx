@@ -1,11 +1,12 @@
-import { hasVisuals, isChunkReviewed, progress, rankedPoints, type Review, type ReviewFocus } from '@review-assistant/core'
+import { isItemReviewed, progress, rankedPoints, type Review, type ReviewFocus } from '@review-assistant/core'
+import { ChevronRight, Circle, CircleCheck } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { api, useReview, useWorkspace } from '../api.ts'
 import { CodeSettings } from '../components/CodeSettings.tsx'
 import { FileCard, PeekCard } from '../components/FileCard.tsx'
-import { ReviewPoint, type PointItem } from '../components/ReviewPoint.tsx'
+import { ReviewPoint } from '../components/ReviewPoint.tsx'
 import { TestList } from '../components/TestList.tsx'
 import { useNavigation } from '../components/useNavigation.ts'
 
@@ -20,40 +21,35 @@ const SHORTCUTS = [
   ['h', 'challenge'],
 ] as const
 
-/** Every focusable item of the points in reading order: each point's header, then its chunks and its visuals. */
+/** Every focusable entry of the points in reading order: each point's header, then its items. */
 export const pointItems = (review: Review): ReviewFocus[] =>
-  rankedPoints(review).flatMap(point => [
-    { kind: 'point' as const, id: point.id },
-    ...point.chunks.map((_, chunk) => ({ kind: 'point' as const, id: point.id, chunk })),
-    ...(hasVisuals(point) ? [{ kind: 'point' as const, id: point.id, visuals: true }] : []),
-  ])
+  rankedPoints(review).flatMap(point => [{ kind: 'point' as const, id: point.id }, ...point.items.map((_, item) => ({ kind: 'point' as const, id: point.id, item }))])
 
-const sameItem = (a: ReviewFocus | null, b: ReviewFocus) => a?.kind === b.kind && a.id === b.id && a.chunk === b.chunk && !!a.visuals === !!b.visuals
+const sameItem = (a: ReviewFocus | null, b: ReviewFocus) => a?.kind === b.kind && a.id === b.id && a.item === b.item
 
-/** Whether a point's chunk or visuals item is checked. */
-const isItemChecked = (review: Review, item: ReviewFocus) => {
-  const point = review.points.find(candidate => candidate.id === item.id)
-  if (!point) return false
-  return item.chunk !== undefined ? isChunkReviewed(point, item.chunk) : !!point.visualsReviewed
+/** Whether a point's item is checked. */
+const isItemChecked = (review: Review, focus: ReviewFocus) => {
+  const point = review.points.find(candidate => candidate.id === focus.id)
+  return !!point && focus.item !== undefined && isItemReviewed(point, focus.item)
 }
 
 /**
- * The point item or test `delta` steps from the focused one, wrapping around; the first one when nothing of that kind is focused.
- * Points step through their header, chunks and visuals.
+ * The point entry or test `delta` steps from the focused one, staying on the first or last one at the ends;
+ * the first one when nothing of that kind is focused. Points step through their header, then their items.
  */
 export const stepFocus = (review: Review, focus: ReviewFocus | null, delta: number): ReviewFocus | null => {
   const items: ReviewFocus[] = focus?.kind === 'test' ? review.tests.map(test => ({ kind: 'test', id: test.id })) : pointItems(review)
   if (!items.length) return focus
   const index = items.findIndex(item => sameItem(focus, item))
-  return items[index < 0 ? 0 : (index + delta + items.length) % items.length]
+  return items[index < 0 ? 0 : Math.min(items.length - 1, Math.max(0, index + delta))]
 }
 
-/** The first unchecked chunk or visuals listed after `focus`, wrapping around; `undefined` when no other is left. */
+/** The first unchecked item listed after `focus`, wrapping around; `undefined` when no other is left. */
 export const nextUncheckedItem = (review: Review, focus: ReviewFocus) => {
   const items = pointItems(review)
   const index = items.findIndex(item => sameItem(focus, item))
   return [...items.slice(index + 1), ...items.slice(0, Math.max(index, 0))].find(
-    item => (item.chunk !== undefined || item.visuals) && !sameItem(focus, item) && !isItemChecked(review, item),
+    item => item.item !== undefined && !sameItem(focus, item) && !isItemChecked(review, item),
   )
 }
 
@@ -76,6 +72,19 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLSelectElement ||
   (target instanceof Element && !!target.closest('[role="checkbox"]'))
 
+/** A round check, filled once `done`. */
+const StatusIcon = ({ done, label, small }: { done: boolean; label?: string; small?: boolean }) => {
+  const Icon = done ? CircleCheck : Circle
+  return (
+    <Icon
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      className={cn('shrink-0', small ? 'size-3.5' : 'mt-0.5 size-4', done ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground/50')}
+    />
+  )
+}
+
 const Progress = ({ label, done, total }: { label: string; done: number; total: number }) => (
   <div className="grid gap-1">
     <div className="flex justify-between text-xs">
@@ -91,8 +100,8 @@ const Progress = ({ label, done, total }: { label: string; done: number; total: 
 /**
  * The review of the branch the server runs in: a sidebar with progress, ranked points, tests and non-critical files,
  * and either every point stacked, the focused one standing out, or the tests, or a file, with peek cards under them.
- * Keys: Down/Up (outside code) or j/k step through point headers, chunks and diagrams, or tests; t switches between points and tests;
- * Enter or Space checks the focused chunk, diagram or whole point, or marks the focused test OK, then focuses the next one left; c comments on the focused chunk;
+ * Keys: Down/Up (outside code) or j/k step through point headers and their items, or tests; t switches between points and tests;
+ * Enter or Space checks the focused item or whole point, or marks the focused test OK, then focuses the next one left; c comments on the focused code item;
  * o also marks the focused test OK and h challenges it.
  */
 export const ReviewPage = () => {
@@ -118,9 +127,9 @@ export const ReviewPage = () => {
     if (next) setFocus({ kind: 'point', id: next.id })
   }
 
-  /** Saves a chunk's or the visuals' check; checking moves the focus to the next unchecked item. */
+  /** Saves an item's check; checking moves the focus to the next unchecked item. */
   const checkItem = (review: Review, item: ReviewFocus, checked: boolean) => {
-    act(() => api.setReviewed(item.id, checked, item.chunk !== undefined ? { chunk: item.chunk } : { visuals: true }))
+    act(() => api.setReviewed(item.id, checked, item.item))
     const next = checked ? nextUncheckedItem(review, item) : undefined
     if (next) setFocus(next)
   }
@@ -147,14 +156,14 @@ export const ReviewPage = () => {
   const latest = useRef({ act, check, checkItem, review: state.status === 'ready' ? state.review : undefined })
   latest.current = { act, check, checkItem, review: state.status === 'ready' ? state.review : undefined }
   const stableAct = useCallback((action: () => Promise<unknown>) => latest.current.act(action), [])
-  const focusPoint = useCallback((pointId: string) => setFocus({ kind: 'point', id: pointId }), [])
+  const focusPoint = useCallback((pointId: string, item?: number) => setFocus({ kind: 'point', id: pointId, item }), [])
   const checkPoint = useCallback((pointId: string, checked: boolean) => {
     const { review } = latest.current
     if (review) latest.current.check(review, pointId, checked)
   }, [])
-  const checkPointItem = useCallback((pointId: string, item: PointItem, checked: boolean) => {
+  const checkPointItem = useCallback((pointId: string, item: number, checked: boolean) => {
     const { review } = latest.current
-    if (review) latest.current.checkItem(review, { kind: 'point', id: pointId, ...item }, checked)
+    if (review) latest.current.checkItem(review, { kind: 'point', id: pointId, item }, checked)
   }, [])
 
   const keys = useRef<(event: KeyboardEvent) => void>(undefined)
@@ -164,7 +173,7 @@ export const ReviewPage = () => {
     const inCode = event.target instanceof Element && !!event.target.closest('.cm-editor')
     const point = focus?.kind === 'point' ? review.points.find(candidate => candidate.id === focus.id) : undefined
     const test = focus?.kind === 'test' ? review.tests.find(candidate => candidate.id === focus.id) : undefined
-    const onItem = focus && (focus.chunk !== undefined || focus.visuals)
+    const onItem = focus?.item !== undefined
     const toggle = point
       ? () => (onItem ? checkItem(review, focus!, !isItemChecked(review, focus!)) : check(review, point.id, !point.reviewed))
       : test && (() => judge(review, test))
@@ -219,12 +228,17 @@ export const ReviewPage = () => {
     </div>
   ) : null
 
-  const entry = (key: string, isActive: boolean, onClick: () => void, label: ReactNode) => (
+  const entry = (key: string, isActive: boolean, onClick: () => void, label: ReactNode, className?: string, name?: string) => (
     <li key={key}>
       <button
         type="button"
+        aria-label={name}
         aria-current={isActive || undefined}
-        className={cn('grid w-full gap-0.5 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted', isActive && 'bg-line-selected hover:bg-line-selected')}
+        className={cn(
+          'relative w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted/60',
+          isActive && 'bg-muted font-medium before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-primary hover:bg-muted',
+          className,
+        )}
         onClick={onClick}
       >
         {label}
@@ -257,34 +271,48 @@ export const ReviewPage = () => {
             <Progress label="Tests judged" done={stats.tests.done} total={stats.tests.total} />
           </div>
           <h3 className={SECTION_TITLE}>Review points</h3>
-          <ul>
-            {rankedPoints(review).map(point => (
-              <li key={point.id}>
-                <ul>
-                  {entry(
-                    `point:${point.id}`,
-                    focusedPoint?.id === point.id,
-                    () => setFocus({ kind: 'point', id: point.id }),
-                    <span className="flex gap-2">
-                      <span aria-label={point.reviewed ? 'reviewed' : 'not reviewed'}>{point.reviewed ? '☑' : '☐'}</span>
-                      <span>{`#${point.rank} ${point.title}`}</span>
-                    </span>,
-                  )}
-                </ul>
-                {focusedPoint?.id === point.id && point.chunks.length > 1 ? (
-                  <ul className="mb-1 pl-7">
-                    {point.chunks.map((chunk, index) =>
-                      entry(
-                        `chunk:${point.id}:${index}`,
-                        focus?.chunk === index,
-                        () => setFocus({ kind: 'point', id: point.id, chunk: index }),
-                        <span className="text-xs text-muted-foreground">{`${isChunkReviewed(point, index) ? '☑' : '☐'} ${chunk.title}`}</span>,
-                      ),
+          <ul className="grid gap-0.5">
+            {rankedPoints(review).map(point => {
+              const isFocused = focusedPoint?.id === point.id
+              const checkedItems = point.items.filter((_, index) => isItemReviewed(point, index)).length
+              return (
+                <li key={point.id}>
+                  <ul>
+                    {entry(
+                      `point:${point.id}`,
+                      isFocused && focus?.item === undefined,
+                      () => setFocus({ kind: 'point', id: point.id }),
+                      <span className="flex items-start gap-2.5">
+                        <StatusIcon done={point.reviewed} label={point.reviewed ? 'reviewed' : 'not reviewed'} />
+                        <span className="w-5 shrink-0 pt-px text-right font-mono text-xs leading-5 text-muted-foreground tabular-nums">{point.rank}</span>
+                        <span className={cn('flex-1 leading-5', point.reviewed && !isFocused && 'text-muted-foreground')}>{point.title}</span>
+                        {point.items.length > 1 ? (
+                          <span className="shrink-0 pt-px text-[11px] leading-5 text-muted-foreground tabular-nums">{`${checkedItems}/${point.items.length}`}</span>
+                        ) : null}
+                      </span>,
+                      isFocused ? 'bg-muted/60' : undefined,
+                      `#${point.rank} ${point.title}`,
                     )}
                   </ul>
-                ) : null}
-              </li>
-            ))}
+                  {isFocused && point.items.length > 1 ? (
+                    <ul className="mt-0.5 mb-2 ml-[1.15rem] grid gap-px border-l pl-2">
+                      {point.items.map((item, index) =>
+                        entry(
+                          `item:${point.id}:${index}`,
+                          focus?.item === index,
+                          () => setFocus({ kind: 'point', id: point.id, item: index }),
+                          <span className="flex items-center gap-2 text-xs">
+                            <StatusIcon done={isItemReviewed(point, index)} small />
+                            <span className={cn('truncate', focus?.item !== index && 'text-muted-foreground')}>{item.title}</span>
+                          </span>,
+                          'py-1',
+                        ),
+                      )}
+                    </ul>
+                  ) : null}
+                </li>
+              )
+            })}
           </ul>
           <h3 className={SECTION_TITLE}>Tests</h3>
           <ul>
@@ -292,21 +320,26 @@ export const ReviewPage = () => {
               'tests',
               focus?.kind === 'test',
               () => review.tests[0] && setFocus(focus?.kind === 'test' ? focus : { kind: 'test', id: review.tests[0].id }),
-              <>
+              <span className="grid gap-1">
                 <span>{`${review.tests.length} tests`}</span>
-                <span className="text-xs text-muted-foreground">{`✓ ${counts.ok} OK · ⚑ ${counts.challenged} challenged · ${counts.none} to judge`}</span>
-              </>,
+                <span className="flex flex-wrap gap-1.5 text-[11px] font-normal">
+                  <span className="rounded-full bg-emerald-500/15 px-2 text-emerald-700 dark:text-emerald-300">{`${counts.ok} OK`}</span>
+                  <span className="rounded-full bg-amber-500/15 px-2 text-amber-700 dark:text-amber-300">{`${counts.challenged} challenged`}</span>
+                  <span className="rounded-full bg-muted px-2 text-muted-foreground">{`${counts.none} to judge`}</span>
+                </span>
+              </span>,
             )}
           </ul>
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="mt-3 w-full justify-start"
+            className="mt-3 w-full justify-start gap-1.5 px-2 text-muted-foreground"
             aria-expanded={showNonCritical}
             onClick={() => setShowNonCritical(shown => !shown)}
           >
-            {`${showNonCritical ? '▾' : '▸'} Non-critical files (${review.nonCriticalFiles.length})`}
+            <ChevronRight className={cn('size-3.5 transition-transform', showNonCritical && 'rotate-90')} />
+            {`Non-critical files (${review.nonCriticalFiles.length})`}
           </Button>
           {showNonCritical ? (
             <ul>
@@ -344,8 +377,7 @@ export const ReviewPage = () => {
                       onFocus={focusPoint}
                       onCheck={checkPoint}
                       onCheckItem={checkPointItem}
-                      focusedChunk={focusedPoint?.id === point.id ? focus?.chunk : undefined}
-                      focusedVisuals={focusedPoint?.id === point.id && !!focus?.visuals}
+                      focusedItem={focusedPoint?.id === point.id ? focus?.item : undefined}
                       commentSignal={focusedPoint?.id === point.id ? focusSignal : undefined}
                       review={review}
                       files={files}

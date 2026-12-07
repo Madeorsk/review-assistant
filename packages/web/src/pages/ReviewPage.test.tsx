@@ -12,8 +12,8 @@ const aReview = (overrides: Partial<Review> = {}): Review => ({
   base: 'base123',
   head: 'head456',
   points: [
-    { id: 'p2', rank: 2, title: 'Exports both', explanation: 'e', chunks: [{ title: 'Chunk title', file: 'src/a.ts', range: { start: 3, end: 3 }, note: 'Export line' }], reviewed: true },
-    { id: 'p1', rank: 1, title: 'Changes b', explanation: 'e', chunks: [{ title: 'Chunk title', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'New value' }], reviewed: false },
+    { id: 'p2', rank: 2, title: 'Exports both', explanation: 'e', items: [{ kind: 'code', title: 'Item title', file: 'src/a.ts', range: { start: 3, end: 3 }, note: 'Export line' }], reviewed: true },
+    { id: 'p1', rank: 1, title: 'Changes b', explanation: 'e', items: [{ kind: 'code', title: 'Item title', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'New value' }], reviewed: false },
   ],
   tests: [{ id: 't1', file: 'src/a.test.ts', range: { start: 1, end: 1 }, title: 'b is 3', summary: 'Pins new value', verdict: 'none' }],
   nonCriticalFiles: ['README.md'],
@@ -68,7 +68,7 @@ afterEach(() => {
 
 const posts = () => requests.filter(request => request.method === 'POST')
 const point = (title: string) => screen.getByRole('article', { name: title })
-const chunk = () => within(point('Changes b')).findByRole('region', { name: /^Chunk 1 of 1/ })
+const item = () => within(point('Changes b')).findByRole('region', { name: /^Item 1 of 1/ })
 const codeLines = (element: HTMLElement) => [...element.querySelectorAll('.cm-line')].map(line => line.textContent)
 
 describe('ReviewPage', () => {
@@ -82,11 +82,13 @@ describe('ReviewPage', () => {
     render(<ReviewPage />)
     expect(await screen.findByText('points 1/2 · tests 0/1')).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Review entries' })
-    const points = within(nav).getAllByRole('button', { name: /#\d+ / })
-    expect(points.map(button => button.textContent)).toEqual(['☐#1 Changes b', '☑#2 Exports both'])
+    const points = within(nav).getAllByRole('button', { name: /^#\d+ / })
+    expect(points.map(button => button.getAttribute('aria-label'))).toEqual(['#1 Changes b', '#2 Exports both'])
+    expect(within(points[0]).getByRole('img', { name: 'not reviewed' })).toBeInTheDocument()
+    expect(within(points[1]).getByRole('img', { name: 'reviewed' })).toBeInTheDocument()
     expect(within(nav).getByText('Points reviewed').parentElement).toHaveTextContent('1/2')
     expect(within(nav).getByText('Tests judged').parentElement).toHaveTextContent('0/1')
-    expect(within(nav).getByRole('button', { name: /1 tests/ })).toHaveTextContent('✓ 0 OK · ⚑ 0 challenged · 1 to judge')
+    expect(within(nav).getByRole('button', { name: /1 tests/ })).toHaveTextContent('0 OK0 challenged1 to judge')
     expect(within(nav).queryByText('README.md')).not.toBeInTheDocument()
 
     await userEvent.click(within(nav).getByRole('button', { name: /Non-critical files \(1\)/ }))
@@ -95,12 +97,12 @@ describe('ReviewPage', () => {
 
   it('stacks every point open, reviewed ones too, the picked one focused', async () => {
     render(<ReviewPage />)
-    await userEvent.click(await screen.findByRole('button', { name: /#1 Changes b/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '#1 Changes b' }))
     expect(point('Changes b')).toHaveAttribute('aria-current', 'true')
     expect(point('Exports both')).not.toHaveAttribute('aria-current')
-    const card = await chunk()
+    const card = await item()
     await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
-    expect(within(point('Exports both')).getByRole('region', { name: /^Chunk 1 of 1/ })).toBeInTheDocument()
+    expect(within(point('Exports both')).getByRole('region', { name: /^Item 1 of 1/ })).toBeInTheDocument()
 
     await userEvent.click(within(point('Changes b')).getByRole('checkbox', { name: 'Reviewed' }))
 
@@ -109,8 +111,8 @@ describe('ReviewPage', () => {
 
   it('opens a thread on the selected lines with their snippet', async () => {
     render(<ReviewPage />)
-    await userEvent.click(await screen.findByRole('button', { name: /#1 Changes b/ }))
-    const card = await chunk()
+    await userEvent.click(await screen.findByRole('button', { name: '#1 Changes b' }))
+    const card = await item()
     await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
     const view = EditorView.findFromDOM(card.querySelector('.cm-editor') as HTMLElement)!
     act(() => view.dispatch({ selection: { anchor: view.state.doc.line(2).from, head: view.state.doc.line(2).to }, userEvent: 'select' }))
@@ -159,7 +161,7 @@ describe('ReviewPage', () => {
       ],
     })
     render(<ReviewPage />)
-    await userEvent.click(await screen.findByRole('button', { name: /#1 Changes b/ }))
+    await userEvent.click(await screen.findByRole('button', { name: '#1 Changes b' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Validate proposal' }))
     expect(posts().at(-1)).toMatchObject({ path: '/api/threads/th1/validate' })
   })
@@ -209,61 +211,63 @@ describe('ReviewPage', () => {
   })
 
   describe('keyboard', () => {
-    /** The focused point, and its focused chunk card or diagram panel when one is. */
+    /** The focused point, and its focused item card when one is. */
     const focusedItem = () => {
       const article = screen.getAllByRole('article').find(element => element.getAttribute('aria-current') === 'true')
-      const item = article?.querySelector('section[aria-current="true"], aside[aria-current="true"]')
+      const item = article?.querySelector('section[aria-current="true"]')
       return [article?.getAttribute('aria-label'), item?.getAttribute('aria-label')?.split(':')[0] ?? 'header']
     }
 
-    it('steps through point headers and their chunks with j and k, reviewed points included, wrapping around', async () => {
+    it('steps through point headers and their items with j and k, reviewed points included, stopping at the ends', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
       expect(focusedItem()).toEqual([undefined, 'header'])
       await userEvent.keyboard('j')
       expect(focusedItem()).toEqual(['Changes b', 'header'])
+      await userEvent.keyboard('k')
+      expect(focusedItem()).toEqual(['Changes b', 'header'])
       await userEvent.keyboard('j')
-      expect(focusedItem()).toEqual(['Changes b', 'Chunk 1 of 1'])
+      expect(focusedItem()).toEqual(['Changes b', 'Item 1 of 1'])
       await userEvent.keyboard('j')
       expect(focusedItem()).toEqual(['Exports both', 'header'])
       await userEvent.keyboard('j')
-      expect(focusedItem()).toEqual(['Exports both', 'Chunk 1 of 1'])
+      expect(focusedItem()).toEqual(['Exports both', 'Item 1 of 1'])
       await userEvent.keyboard('j')
-      expect(focusedItem()).toEqual(['Changes b', 'header'])
+      expect(focusedItem()).toEqual(['Exports both', 'Item 1 of 1'])
       await userEvent.keyboard('k')
-      expect(focusedItem()).toEqual(['Exports both', 'Chunk 1 of 1'])
+      expect(focusedItem()).toEqual(['Exports both', 'header'])
     })
 
     it('steps through items with the Down and Up arrows', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
       await userEvent.keyboard('{ArrowDown}{ArrowDown}')
-      expect(focusedItem()).toEqual(['Changes b', 'Chunk 1 of 1'])
+      expect(focusedItem()).toEqual(['Changes b', 'Item 1 of 1'])
       await userEvent.keyboard('{ArrowUp}')
       expect(focusedItem()).toEqual(['Changes b', 'header'])
     })
 
-    it('checks the focused chunk with Enter and moves to the next unchecked chunk', async () => {
-      const chunks = [
-        { title: 'First', file: 'src/a.ts', range: { start: 1, end: 1 }, note: 'n' },
-        { title: 'Second', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'n' },
+    it('checks the focused item with Enter and moves to the next unchecked item', async () => {
+      const items = [
+        { kind: 'code' as const, title: 'First', file: 'src/a.ts', range: { start: 1, end: 1 }, note: 'n' },
+        { kind: 'text' as const, title: 'Second', markdown: 'Why it matters.' },
       ]
-      review = aReview({ points: [{ ...aReview().points[1], chunks }, aReview().points[0]] })
+      review = aReview({ points: [{ ...aReview().points[1], items }, aReview().points[0]] })
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
       await userEvent.keyboard('jj{Enter}')
-      expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true, chunk: 0 } }])
-      expect(focusedItem()).toEqual(['Changes b', 'Chunk 2 of 2'])
+      expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true, item: 0 } }])
+      expect(focusedItem()).toEqual(['Changes b', 'Item 2 of 2'])
 
-      await userEvent.click(within(point('Changes b')).getAllByRole('checkbox', { name: 'Chunk reviewed' })[1])
-      expect(posts().at(-1)).toEqual({ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true, chunk: 1 } })
+      await userEvent.click(within(point('Changes b')).getAllByRole('checkbox', { name: 'Item reviewed' })[1])
+      expect(posts().at(-1)).toEqual({ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true, item: 1 } })
     })
 
     it('leaves the arrows to the code view when it has the focus', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
       await userEvent.keyboard('j')
-      const card = await chunk()
+      const card = await item()
       await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
       ;(card.querySelector('.cm-content') as HTMLElement).focus()
       await userEvent.keyboard('{ArrowDown}')
@@ -281,7 +285,7 @@ describe('ReviewPage', () => {
     })
 
     it('focuses the next unreviewed point once one is checked, by key or by its checkbox', async () => {
-      const third = { id: 'p3', rank: 3, title: 'Adds c', explanation: 'e', chunks: [{ title: 'Chunk title', file: 'src/a.ts', range: { start: 3, end: 3 }, note: 'Export' }], reviewed: false }
+      const third = { id: 'p3', rank: 3, title: 'Adds c', explanation: 'e', items: [{ kind: 'code' as const, title: 'Item title', file: 'src/a.ts', range: { start: 3, end: 3 }, note: 'Export' }], reviewed: false }
       review = aReview({ points: [...aReview().points, third] })
       render(<ReviewPage />)
       await screen.findByText('points 1/3 · tests 0/1')
@@ -306,11 +310,11 @@ describe('ReviewPage', () => {
       expect(posts()).toEqual([])
     })
 
-    it('opens a comment on the focused chunk with c, the cursor in the comment box', async () => {
+    it('opens a comment on the focused code item with c, the cursor in the comment box', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
       await userEvent.keyboard('j')
-      const card = await chunk()
+      const card = await item()
       await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
       await userEvent.keyboard('c')
       const box = await within(card).findByLabelText('Comment')
@@ -322,12 +326,12 @@ describe('ReviewPage', () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
       await userEvent.keyboard('j')
-      const card = await chunk()
+      const card = await item()
       await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
       await userEvent.keyboard('c')
       await within(card).findByLabelText('Comment')
-      await userEvent.click(screen.getByRole('button', { name: /#2 Exports both/ }))
-      const next = within(point('Exports both')).getByRole('region', { name: /^Chunk 1 of 1/ })
+      await userEvent.click(screen.getByRole('button', { name: '#2 Exports both' }))
+      const next = within(point('Exports both')).getByRole('region', { name: /^Item 1 of 1/ })
       await waitFor(() => expect(codeLines(next)).toEqual(['export { a, b }']))
       expect(within(point('Exports both')).queryByLabelText('Comment')).not.toBeInTheDocument()
     })

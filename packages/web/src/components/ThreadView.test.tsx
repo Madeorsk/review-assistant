@@ -74,16 +74,30 @@ describe('ThreadView', () => {
     expect(screen.queryByRole('button', { name: 'Validate proposal' })).not.toBeInTheDocument()
   })
 
-  it('shows a solved thread read-only, with its original snippet', () => {
-    render(<ThreadView thread={aThread({ status: 'solved', autoApplied: true })} {...baseProps()} />)
-    expect(screen.getByText('const b = 3')).toBeInTheDocument()
-    expect(screen.getByText('auto-applied')).toBeInTheDocument()
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Reply')).not.toBeInTheDocument()
+  it('folds a solved thread into one line with its first message', async () => {
+    render(<ThreadView thread={aThread({ status: 'solved' })} {...baseProps()} />)
+    const line = screen.getByRole('button', { name: 'Resolved thread on src/a.ts:2-3' })
+    expect(line).toHaveTextContent('Why 3?')
+    expect(screen.queryByText('Make it 2.')).not.toBeInTheDocument()
+    expect(screen.queryByText('const b = 3')).not.toBeInTheDocument()
   })
 
-  it('shows a solved test challenge with its label and no snippet', () => {
+  it('expands a solved thread read-only, with its original snippet, and folds it back', async () => {
+    render(<ThreadView thread={aThread({ status: 'solved', autoApplied: true })} {...baseProps()} />)
+    await userEvent.click(screen.getByRole('button', { name: /Resolved thread/ }))
+    expect(screen.getByText('const b = 3')).toBeInTheDocument()
+    expect(screen.getByText('Make it 2.')).toBeInTheDocument()
+    expect(screen.getByText('auto-applied')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Reply')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Resolve' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Fold' }))
+    expect(screen.queryByText('Make it 2.')).not.toBeInTheDocument()
+  })
+
+  it('shows a solved test challenge with its label and no snippet', async () => {
     render(<ThreadView thread={aThread({ status: 'solved', anchor: { testId: 'x1' } })} {...baseProps()} anchor="test: b is 3" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Resolved thread on test: b is 3' }))
     expect(screen.getByRole('article', { name: 'Thread on test: b is 3' })).toBeInTheDocument()
     expect(screen.queryByText('const b = 3')).not.toBeInTheDocument()
   })

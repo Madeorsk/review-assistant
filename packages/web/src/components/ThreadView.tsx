@@ -1,4 +1,5 @@
 import type { Thread } from '@review-assistant/core'
+import { CircleCheck } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -75,9 +76,29 @@ type ThreadProps = {
   onSolve: () => void
 }
 
-/** A review thread: badges, the snippet it was opened on once solved, its messages, and while not solved, its actions. */
+/**
+ * A review thread: badges, its messages, and its actions.
+ * Solved, it folds into one line with its first message; expanded, it shows the snippet it was opened on, read-only.
+ */
 export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, onSolve }: ThreadProps) => {
   const isSolved = thread.status === 'solved'
+  const [expanded, setExpanded] = useState(false)
+  if (isSolved && !expanded) {
+    return (
+      <button
+        type="button"
+        aria-label={`Resolved thread on ${anchor}`}
+        aria-expanded={false}
+        className="my-1 flex w-full items-center gap-2 rounded-md border border-dashed px-2.5 py-1 text-left text-xs text-muted-foreground hover:bg-muted/60"
+        onClick={() => setExpanded(true)}
+      >
+        <CircleCheck className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+        <span className="shrink-0">Resolved</span>
+        <span className="truncate">{thread.messages[0]?.text}</span>
+        <span className="ml-auto shrink-0 tabular-nums">{`${thread.messages.length} msg`}</span>
+      </button>
+    )
+  }
   return (
     <article className={cn('my-2 grid gap-2 rounded-lg border bg-card p-3 text-sm', isSolved && 'opacity-75')} aria-label={`Thread on ${anchor}`}>
       <header className="flex flex-wrap items-center gap-2">
@@ -87,6 +108,11 @@ export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, on
             {badge}
           </Badge>
         ))}
+        {isSolved ? (
+          <Button type="button" size="sm" variant="ghost" className="ml-auto h-6 px-2 text-xs" aria-expanded onClick={() => setExpanded(false)}>
+            Fold
+          </Button>
+        ) : null}
       </header>
       {isSolved && 'snippet' in thread.anchor && thread.anchor.snippet ? (
         <pre className="rounded-md bg-muted px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{thread.anchor.snippet}</pre>
@@ -136,11 +162,19 @@ export const Composer = ({ rangeLabel, onSubmit, autoFocus }: ComposerProps) => 
   const applyNowId = useId()
   return (
     <section className="my-2 grid gap-2 rounded-lg border bg-card p-3 text-sm" aria-label={`Comment on ${rangeLabel}`}>
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="font-mono text-xs text-muted-foreground">{rangeLabel}</span>
-        <label className="flex items-center gap-1.5">
-          <input type="radio" name="kind" className="accent-primary" checked={kind === 'live'} onChange={() => setKind('live')} /> Live: fixed right away
-        </label>
+      <span className="font-mono text-xs text-muted-foreground">{rangeLabel}</span>
+      <div className="grid gap-1.5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <label className="flex items-center gap-1.5">
+            <input type="radio" name="kind" className="accent-primary" checked={kind === 'live'} onChange={() => setKind('live')} /> Live: fixed right away
+          </label>
+          {kind === 'live' ? (
+            <div className="flex items-center gap-1.5 border-l pl-4">
+              <Checkbox id={applyNowId} checked={applyNow} onCheckedChange={checked => setApplyNow(checked === true)} />
+              <Label htmlFor={applyNowId}>Apply now</Label>
+            </div>
+          ) : null}
+        </div>
         <label className="flex items-center gap-1.5">
           <input
             type="radio"
@@ -154,12 +188,6 @@ export const Composer = ({ rangeLabel, onSubmit, autoFocus }: ComposerProps) => 
           />{' '}
           Batched: sent with the batch
         </label>
-        {kind === 'live' ? (
-          <div className="flex items-center gap-1.5">
-            <Checkbox id={applyNowId} checked={applyNow} onCheckedChange={checked => setApplyNow(checked === true)} />
-            <Label htmlFor={applyNowId}>Apply now</Label>
-          </div>
-        ) : null}
       </div>
       <MessageForm label="Comment" submitLabel="Comment" autoFocus={autoFocus} onSubmit={text => onSubmit({ kind, applyNow: kind === 'live' && applyNow, text })} />
     </section>

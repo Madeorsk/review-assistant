@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -131,21 +131,23 @@ describe('HTTP API', () => {
   it('checks a review point as reviewed', async () => {
     const { call, service } = await setup()
     await service.start()
-    await service.setReviewPoints([{ rank: 1, title: 't', explanation: 'e', chunks: [{ title: 'Chunk title', file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' }] }])
+    await service.setReviewPoints([{ rank: 1, title: 't', explanation: 'e', items: [{ kind: 'code', title: 'Chunk title', file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' }] }])
     const [{ id }] = (await service.read())!.points
     expect((await call('/api/reviewed', { method: 'POST', body: { id, reviewed: true } })).status).toBe(200)
     expect((await service.read())!.points[0].reviewed).toBe(true)
   })
 
-  it('checks one chunk, or the visuals, of a review point', async () => {
+  it('checks one item of a review point', async () => {
     const { call, service } = await setup()
     await service.start()
-    const chunk = { title: 'One', file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' }
-    await service.setReviewPoints([{ rank: 1, title: 't', explanation: 'e', chunks: [chunk, { ...chunk, title: 'Two' }], diagram: '<svg/>' }])
+    const items = [
+      { kind: 'code' as const, title: 'One', file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' },
+      { kind: 'diagram' as const, title: 'Flow', svg: '<svg/>' },
+    ]
+    await service.setReviewPoints([{ rank: 1, title: 't', explanation: 'e', items }])
     const [{ id }] = (await service.read())!.points
-    expect((await call('/api/reviewed', { method: 'POST', body: { id, reviewed: true, chunk: 1 } })).status).toBe(200)
-    expect((await call('/api/reviewed', { method: 'POST', body: { id, reviewed: true, visuals: true } })).status).toBe(200)
-    expect((await service.read())!.points[0]).toMatchObject({ reviewedChunks: [1], visualsReviewed: true, reviewed: false })
+    expect((await call('/api/reviewed', { method: 'POST', body: { id, reviewed: true, item: 1 } })).status).toBe(200)
+    expect((await service.read())!.points[0]).toMatchObject({ reviewedItems: [1], reviewed: false })
   })
 
   it('submits the batched comments, or 409 when none waits', async () => {
@@ -175,6 +177,22 @@ describe('HTTP API', () => {
     await reader.cancel()
     expect(received).toContain('event: change')
   }, 5000)
+})
+
+describe('repo images', () => {
+  it('serves an image of the repo with its type, and refuses other files and paths outside the repo', async () => {
+    const { web, repo } = await setup({ workspace: true })
+    mkdirSync(join(repo.dir, 'docs'), { recursive: true })
+    writeFileSync(join(repo.dir, 'docs', 'screen.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const image = await fetch(new URL('/api/image?path=docs/screen.png', web.url))
+    expect(image.status).toBe(200)
+    expect(image.headers.get('content-type')).toBe('image/png')
+    expect([...new Uint8Array(await image.arrayBuffer())]).toEqual([0x89, 0x50, 0x4e, 0x47])
+
+    expect((await fetch(new URL('/api/image?path=a.ts', web.url))).status).toBe(415)
+    expect((await fetch(new URL('/api/image?path=docs/missing.png', web.url))).status).toBe(404)
+    expect((await fetch(new URL(`/api/image?path=${encodeURIComponent('../x.png')}`, web.url))).status).toBe(400)
+  })
 })
 
 describe('workspace', () => {

@@ -11,6 +11,16 @@ import { attachLspRelay } from './lsp.ts'
 const CHANGE_POLL_MS = 1000
 const MAX_BODY_BYTES = 1024 * 1024
 
+/** Image files the web UI may show from the repo, by extension. */
+const IMAGE_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+}
+
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -34,8 +44,8 @@ const TextBody = z.object({ text: z.string().min(1) })
 const OptionalTextBody = z.object({ text: z.string().min(1).optional() })
 const ApplyNowBody = z.object({ applyNow: z.boolean() })
 const OpenBody = z.object({ file: z.string().min(1), line: z.int().min(1) })
-/** A whole point, or with `chunk` one of its chunks, or with `visuals` its diagram and walkthrough. */
-const ReviewedBody = z.object({ id: z.string().min(1), reviewed: z.boolean(), chunk: z.int().min(0).optional(), visuals: z.literal(true).optional() })
+/** A whole point, or with `item` one of its items. */
+const ReviewedBody = z.object({ id: z.string().min(1), reviewed: z.boolean(), item: z.int().min(0).optional() })
 const VerdictBody = z.object({ verdict: z.enum(['none', 'ok']) })
 const ChallengeBody = z.object({ kind: z.enum(['live', 'batched']), applyNow: z.boolean().optional(), text: z.string().min(1) })
 
@@ -75,7 +85,7 @@ const send = (response: ServerResponse, status: number, body: unknown) => {
  * HTTP handler for the web UI: a JSON API over the review service, a server-sent event stream
  * emitting `change` whenever the review file changes, and the built web UI from `webRoot`.
  *
- * Routes: `GET /api/review`, `GET /api/file?path=[&at=base]`, `GET /api/events`, `POST /api/threads`,
+ * Routes: `GET /api/review`, `GET /api/file?path=[&at=base]`, `GET /api/image?path=` (from the working tree), `GET /api/events`, `POST /api/threads`,
  * `GET /api/workspace`, `POST /api/open`, `POST /api/threads/:id/{reply,validate,apply-now,solve}`, `POST /api/reviewed`, `POST /api/tests/:id/{verdict,challenge}`, `POST /api/batches`.
  * Call `close()` to stop the change polling.
  */
@@ -126,6 +136,19 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
       )
       return send(response, 200, { text })
     }
+    if (route === 'GET /api/image') {
+      const path = url.searchParams.get('path')
+      if (!path) throw new HttpError(400, 'Missing path')
+      if (!isRepoPath(path)) throw new HttpError(400, 'Path must be relative to the repo root')
+      const type = IMAGE_TYPES[extname(path).toLowerCase()]
+      if (!type) throw new HttpError(415, 'Not an image: png, jpg, gif, webp or svg')
+      const root = options.workspace?.root
+      const found = root && (await stat(join(root, path)).catch(() => undefined))
+      if (!root || !found || !found.isFile()) throw new HttpError(404, `No image ${path}`)
+      response.writeHead(200, { 'content-type': type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" })
+      createReadStream(join(root, path)).pipe(response)
+      return
+    }
     if (route === 'GET /api/workspace') {
       const workspace = options.workspace
       return send(response, 200, { root: workspace?.root ?? null, navigation: !!workspace?.navigation, openInEditor: !!workspace?.editor })
@@ -160,9 +183,8 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
       return send(response, 200, { ok: true })
     }
     if (route === 'POST /api/reviewed') {
-      const { id, reviewed, chunk, visuals } = parse(ReviewedBody, await readJson(request))
-      if (chunk !== undefined) await service.user.setChunkReviewed(id, chunk, reviewed)
-      else if (visuals) await service.user.setVisualsReviewed(id, reviewed)
+      const { id, reviewed, item } = parse(ReviewedBody, await readJson(request))
+      if (item !== undefined) await service.user.setItemReviewed(id, item, reviewed)
       else await service.user.setReviewed(id, reviewed)
       return send(response, 200, { ok: true })
     }

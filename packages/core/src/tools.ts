@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { checkSteps, ChunkSchema, LineRangeSchema, ReviewPointFieldsSchema, StepSchema, TestEntrySchema } from './review.ts'
+import { checkPlainText, checkSteps, ItemSchema, LineRangeSchema, ReviewPointFieldsSchema, TestEntrySchema } from './review.ts'
 import { queueInstructions, reviewInstructions } from './prompts.ts'
 import type { ReviewService } from './service.ts'
 
@@ -56,9 +56,16 @@ export const createAgentTools = (service: ReviewService) => [
   }),
   tool(
     'set_review_points',
-    'Replace the ranked review points. Each is one concern: title, short explanation, ordered chunks across files, a note per chunk. Chunk ranges are head-side lines. ' +
-      'Optional diagram (SVG) and walkthrough steps, only when they make the flow clearer.',
-    { points: z.array(ReviewPointFieldsSchema.omit({ id: true, reviewed: true, reviewedChunks: true, visualsReviewed: true }).superRefine(checkSteps)) },
+    'Replace the ranked review points. Each is one concern: a title, a short explanation, then ordered items of any kind: ' +
+      'code (file, head-side range, note), diagram (SVG), image (repo path), text (Markdown), walkthrough (steps over the code items). Plain, short words only.',
+    {
+      points: z.array(
+        ReviewPointFieldsSchema.omit({ id: true, reviewed: true, reviewedItems: true }).superRefine((point, context) => {
+          checkSteps(point, context)
+          checkPlainText(point, context)
+        }),
+      ),
+    },
     ({ points }) => service.setReviewPoints(points),
   ),
   tool(
@@ -105,17 +112,20 @@ export const createAgentTools = (service: ReviewService) => [
   ),
   tool(
     'update_review_points',
-    'Update review points touched by a fix. Points whose chunks change lose their reviewed check.',
+    'Update review points touched by a fix. Changed items lose their check. Plain, short words only.',
     {
       points: z.array(
-        z.object({
-          id: z.string(),
-          title: z.string().min(1).optional(),
-          explanation: z.string().min(1).optional(),
-          chunks: z.array(ChunkSchema).min(1).optional(),
-          diagram: z.string().min(1).optional(),
-          steps: z.array(StepSchema).optional(),
-        }),
+        z
+          .object({
+            id: z.string(),
+            title: z.string().min(1).optional(),
+            explanation: z.string().min(1).optional(),
+            items: z.array(ItemSchema).min(1).optional(),
+          })
+          .superRefine((point, context) => {
+            if (point.items) checkSteps({ items: point.items }, context)
+            checkPlainText(point, context)
+          }),
       ),
     },
     ({ points }) => service.agent.updateReviewPoints(points),

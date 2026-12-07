@@ -27,6 +27,7 @@
     "cn": "0.5.2",
     "dompurify": "3.5.0",
     "lucide-react": "1.88.0",
+    "marked": "15.0.12",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "shadcn": "4.24.1",

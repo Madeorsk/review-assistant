@@ -39,27 +39,28 @@ describe('review instructions', () => {
     expect(reviewInstructions).toContain('Do not change any code')
   })
 
-  it('ask for small ordered chunks with notes, points in reading order, and every hunk covered', () => {
+  it('ask for points in reading order, titled items in flow order, small code items, and every hunk covered', () => {
     expect(reviewInstructions).toContain('one concern each')
     expect(reviewInstructions).toContain('reading order')
-    expect(reviewInstructions).toContain('as small as possible, never a whole file')
-    expect(reviewInstructions).toContain('ordered by the flow of the code')
-    expect(reviewInstructions).toContain('a note explaining its role')
+    expect(reviewInstructions).toContain('As small as possible, never a whole file')
+    expect(reviewInstructions).toContain('Order items by the flow')
     expect(reviewInstructions).toContain('a title of a few words')
-    expect(reviewInstructions).toContain('Every changed hunk must land in a review point or a non-critical file')
+    expect(reviewInstructions).toContain('Every changed hunk must land in a code item or a non-critical file')
     expect(reviewInstructions).toContain('only when it adds to the title')
   })
 
-  it('ask to teach the change, not summarize it', () => {
+  it('ask to teach the change in plain, short words', () => {
     expect(reviewInstructions).toContain('understanding everything about this code')
-    expect(reviewInstructions).toContain('teaches what changes, why, and how it works')
+    expect(reviewInstructions).toContain('plain, simple words and short sentences')
+    expect(reviewInstructions).toContain('40 words max')
+    expect(reviewInstructions).toContain('25 words max')
   })
 
-  it('ask for a safe SVG diagram and walkthrough steps only when a flow is worth seeing', () => {
-    expect(reviewInstructions).toContain('flow worth seeing')
+  it('offer every item kind: code, safe SVG diagram, image, text, walkthrough', () => {
+    expect(reviewInstructions).toContain('Pick the kinds that make the point understood')
+    for (const kind of ['- code:', '- diagram:', '- image:', '- text:', '- walkthrough:']) expect(reviewInstructions).toContain(kind)
     expect(reviewInstructions).toContain('no script or event attributes')
     expect(reviewInstructions).toContain('an id on each node and edge')
-    expect(reviewInstructions).toContain('Leave both out for a simple point')
   })
 })
 

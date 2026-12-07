@@ -8,15 +8,23 @@ const review: Review = {
   base: 'b',
   head: 'h',
   points: [
-    { id: 'p2', rank: 2, title: 'Second', explanation: 'e', chunks: [{ title: 'Chunk title', file: 'src/a.ts', range: { start: 20, end: 22 }, note: 'second' }], reviewed: true },
+    {
+      id: 'p2',
+      rank: 2,
+      title: 'Second',
+      explanation: 'e',
+      items: [{ kind: 'code', title: 'Chunk title', file: 'src/a.ts', range: { start: 20, end: 22 }, note: 'second' }],
+      reviewed: true,
+    },
     {
       id: 'p1',
       rank: 1,
       title: 'Upper',
       explanation: 'e',
-      chunks: [
-        { title: 'Chunk title', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'first' },
-        { title: 'Chunk title', file: 'src/b.ts', range: { start: 7, end: 9 }, note: 'caller' },
+      items: [
+        { kind: 'code', title: 'Chunk title', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'first' },
+        { kind: 'text', title: 'Why', markdown: 'Because.' },
+        { kind: 'code', title: 'Chunk title', file: 'src/b.ts', range: { start: 7, end: 9 }, note: 'caller' },
       ],
       reviewed: false,
     },
@@ -89,8 +97,8 @@ describe('review view', () => {
       title: '#1 Upper · first',
       reviewed: false,
     })
-    expect(focusTarget(review, { kind: 'point', id: 'p1', chunk: 1 })).toMatchObject({ file: 'src/b.ts', range: { start: 7, end: 9 }, title: '#1 Upper · caller' })
-    expect(focusTarget(review, { kind: 'point', id: 'p1', chunk: 5 })).toBeUndefined()
+    expect(focusTarget(review, { kind: 'point', id: 'p1', item: 2 })).toMatchObject({ file: 'src/b.ts', range: { start: 7, end: 9 }, title: '#1 Upper · caller' })
+    expect(focusTarget(review, { kind: 'point', id: 'p1', item: 1 })).toMatchObject({ file: 'src/a.ts', title: '#1 Upper · first' })
     expect(focusTarget(review, { kind: 'test', id: 't1' })).toMatchObject({ title: 'uppercases · Pins case', testId: 't1', verdict: 'challenged' })
     expect(focusTarget(review, { kind: 'file', id: 'README.md' })).toEqual({ file: 'README.md', title: 'README.md' })
     expect(focusTarget(review, { kind: 'point', id: 'gone' })).toBeUndefined()
