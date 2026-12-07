@@ -1,6 +1,6 @@
 import { isItemReviewed, otherFiles, progress, rankedPoints, type Review, type ReviewFocus } from '@review-assistant/core'
 import { ChevronRight, Circle, CircleCheck } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { api, useReview, useWorkspace } from '../api.ts'
@@ -82,10 +82,26 @@ const StatusIcon = ({ done, label, small }: { done: boolean; label?: string; sma
       role={label ? 'img' : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      className={cn('shrink-0', small ? 'size-3.5' : 'mt-0.5 size-4', done ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground/50')}
+      className={cn('shrink-0', small ? 'mt-px size-3.5' : 'mt-0.5 size-4', done ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground/50')}
     />
   )
 }
+
+/** A file path in small monospace that wraps after its slashes, and inside a name only when one is too long for the line. */
+const FilePath = ({ path }: { path: string }) => (
+  <span className="font-mono text-xs [overflow-wrap:anywhere]">
+    {path.split('/').map((part, index, parts) => (
+      <Fragment key={index}>
+        {part}
+        {index < parts.length - 1 ? (
+          <>
+            /<wbr />
+          </>
+        ) : null}
+      </Fragment>
+    ))}
+  </span>
+)
 
 const Progress = ({ label, done, total }: { label: string; done: number; total: number }) => (
   <div className="grid gap-1">
@@ -309,7 +325,7 @@ export const ReviewPage = () => {
                       <span className="flex items-start gap-2.5">
                         <StatusIcon done={point.reviewed} label={point.reviewed ? 'reviewed' : 'not reviewed'} />
                         <span className="w-5 shrink-0 pt-px text-right font-mono text-xs leading-5 text-muted-foreground tabular-nums">{point.rank}</span>
-                        <span className={cn('flex-1 leading-5', point.reviewed && !isFocused && 'text-muted-foreground')}>{point.title}</span>
+                        <span className={cn('min-w-0 flex-1 leading-5 [overflow-wrap:anywhere]', point.reviewed && !isFocused && 'text-muted-foreground')}>{point.title}</span>
                         {point.items.length > 1 ? (
                           <span className="shrink-0 pt-px text-[11px] leading-5 text-muted-foreground tabular-nums">{`${checkedItems}/${point.items.length}`}</span>
                         ) : null}
@@ -325,9 +341,9 @@ export const ReviewPage = () => {
                           `item:${point.id}:${index}`,
                           focus?.item === index,
                           () => setFocus({ kind: 'point', id: point.id, item: index }),
-                          <span className="flex items-center gap-2 text-xs">
+                          <span className="flex items-start gap-2 text-xs">
                             <StatusIcon done={isItemReviewed(point, index)} small />
-                            <span className={cn('truncate', focus?.item !== index && 'text-muted-foreground')}>{item.title}</span>
+                            <span className={cn('min-w-0 [overflow-wrap:anywhere]', focus?.item !== index && 'text-muted-foreground')}>{item.title}</span>
                           </span>,
                           'py-1',
                         ),
@@ -368,7 +384,7 @@ export const ReviewPage = () => {
           {showOtherFiles ? (
             <ul>
               {others.map(({ path }) =>
-                entry(`file:${path}`, focus?.kind === 'file' && focus.id === path, () => setFocus({ kind: 'file', id: path }), <span className="font-mono text-xs">{path}</span>),
+                entry(`file:${path}`, focus?.kind === 'file' && focus.id === path, () => setFocus({ kind: 'file', id: path }), <FilePath path={path} />),
               )}
             </ul>
           ) : null}
