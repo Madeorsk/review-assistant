@@ -178,19 +178,23 @@ describe('ReviewPoint', () => {
     const walkthrough: Item = { kind: 'walkthrough', title: 'One run', svg, steps }
     const lit = () => [...document.querySelectorAll('.cm-step-line')].map(line => line.textContent)
 
-    it('steps through the code items, lighting lines, and its diagram nodes and edges', async () => {
+    it('shows the code of the current step beside its diagram, lighting the step lines and its nodes and edges', async () => {
       show(withItems([bump, log, walkthrough]))
-      await waitFor(() => expect(card(2).querySelectorAll('.cm-line')).toHaveLength(1))
+      await waitFor(() => expect(codeLines(card(3))).toEqual(['const b = 3']))
+      expect(within(card(3)).getByText('src/a.ts:2-2')).toBeInTheDocument()
       expect(screen.getByText('2 steps')).toBeInTheDocument()
+      expect(lit()).toEqual([])
 
       await userEvent.click(screen.getByRole('button', { name: 'Next step' }))
       expect(screen.getByText('b now holds 3')).toBeInTheDocument()
-      expect(lit()).toEqual(['const b = 3'])
+      await waitFor(() => expect(lit()).toEqual(['const b = 3']))
+      expect(card(3).querySelector('.cm-step-line')).not.toBeNull()
       expect(within(card(3)).getByRole('figure', { name: 'Diagram' }).querySelector('#value')).toHaveAttribute('data-active')
 
       await userEvent.click(screen.getByRole('button', { name: 'Next step' }))
       expect(screen.getByText('Step 2/2')).toBeInTheDocument()
-      expect(lit()).toEqual(['console.log(b)'])
+      await waitFor(() => expect(lit()).toEqual(['console.log(b)']))
+      expect(within(card(3)).getByText('src/b.ts:2-2')).toBeInTheDocument()
       expect(within(card(3)).getByRole('figure', { name: 'Diagram' }).querySelector('#log')).toHaveAttribute('data-flow')
       expect(screen.getByRole('button', { name: 'Next step' })).toBeDisabled()
 

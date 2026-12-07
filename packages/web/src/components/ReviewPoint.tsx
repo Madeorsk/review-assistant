@@ -43,14 +43,12 @@ type CardProps = {
   subtitle?: ReactNode
   /** Buttons beside the check. */
   actions?: ReactNode
-  /** Outlines the card while a walkthrough step lights it. */
-  lit?: boolean
   cardRef?: RefObject<HTMLElement | null>
   children: ReactNode
 }
 
 /** The frame every item shares: its number, title, kind, check and note, focused with an outline and scrolled to. */
-const ItemCard = ({ item, index, total, focused, reviewed, onCheck, subtitle, actions, lit, cardRef, children }: CardProps) => {
+const ItemCard = ({ item, index, total, focused, reviewed, onCheck, subtitle, actions, cardRef, children }: CardProps) => {
   const ownRef = useRef<HTMLElement>(null)
   const ref = cardRef ?? ownRef
 
@@ -64,7 +62,7 @@ const ItemCard = ({ item, index, total, focused, reviewed, onCheck, subtitle, ac
       data-item={index}
       aria-label={`Item ${index + 1} of ${total}: ${item.title}`}
       aria-current={focused || undefined}
-      className={cn('grid scroll-mt-10 gap-4 rounded-2xl border bg-card p-6 transition-shadow', lit && 'ring-2 ring-amber-400/60', focused && FOCUS_RING)}
+      className={cn('grid scroll-mt-10 gap-4 rounded-2xl border bg-card p-6', focused && FOCUS_RING)}
     >
       <header className="grid gap-2">
         <div className="flex items-center gap-2.5">
@@ -84,9 +82,35 @@ const ItemCard = ({ item, index, total, focused, reviewed, onCheck, subtitle, ac
   )
 }
 
+/** The code item a walkthrough step runs through, its lines lit, scrolled inside its own frame. */
+const StepCode = ({ item, lines, review, files, navigation, act }: Shared & { item: CodeItem; lines?: LineRange }) => {
+  const text = useFileText(item.file, review.head)
+  return (
+    <div className="grid min-w-0 content-start gap-2">
+      <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+        <span className="font-medium">{item.title}</span>
+        <span className="font-mono text-xs text-muted-foreground">{`${item.file}:${item.range.start}-${item.range.end}`}</span>
+      </p>
+      <div className="max-h-[70vh] overflow-auto rounded-lg">
+        {text === undefined ? null : (
+          <CommentableCode
+            review={review}
+            file={item.file}
+            text={text}
+            hunks={files.find(file => file.path === item.file)?.hunks ?? []}
+            range={item.range}
+            extensions={navigation?.extensionsFor(item.file)}
+            act={act}
+            highlight={lines}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
 const CodeItemCard = ({
   item,
-  highlight,
   commentSignal,
   review,
   files,
@@ -94,7 +118,7 @@ const CodeItemCard = ({
   openInEditor,
   act,
   ...card
-}: Shared & Omit<CardProps, 'item' | 'children' | 'cardRef' | 'subtitle' | 'actions' | 'lit'> & { item: CodeItem; highlight?: LineRange; commentSignal?: number }) => {
+}: Shared & Omit<CardProps, 'item' | 'children' | 'cardRef' | 'subtitle' | 'actions'> & { item: CodeItem; commentSignal?: number }) => {
   const text = useFileText(item.file, review.head)
   const { cardRef, onView } = useNavigableCard(navigation, item.file)
   return (
@@ -102,7 +126,6 @@ const CodeItemCard = ({
       {...card}
       item={item}
       cardRef={cardRef}
-      lit={!!highlight}
       subtitle={
         <span className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
           {`${item.file}:${item.range.start}-${item.range.end}`}
@@ -122,7 +145,6 @@ const CodeItemCard = ({
           onView={onView}
           act={act}
           commentSignal={commentSignal}
-          highlight={highlight}
         />
       )}
     </ItemCard>
@@ -132,7 +154,7 @@ const CodeItemCard = ({
 /**
  * A review point: title, explanation, reviewed check, then its items in order, each a card checked on its own:
  * code limited to its lines (select lines to comment, threads under their lines), a diagram, an image, Markdown text, or a walkthrough.
- * Playing a walkthrough lights lines of the point's code items and boxes of its own diagram.
+ * A walkthrough shows its diagram and player beside the code item of the current step, lighting the step's lines and its diagram's boxes.
  * The point's check (through `onCheck` when given) checks every item; the point is reviewed once all are. Items check through `onCheckItem` when given.
  * Not `focused`, it fades. A press on an item focuses that item, elsewhere the point. Focused, the header stands out, or the `focusedItem` card,
  * each scrolled into view unless focused by a press.
@@ -160,8 +182,6 @@ export const ReviewPoint = memo(function ReviewPoint({
   const article = useRef<HTMLElement>(null)
   const [walk, setWalk] = useState<{ item: number; step: number | null }>()
   const { items } = point
-  const walking = walk && items[walk.item]?.kind === 'walkthrough' ? items[walk.item] : undefined
-  const active = walking?.kind === 'walkthrough' && walk?.step != null ? walking.steps[walk.step] : undefined
   const headerFocused = focused && focusedItem === undefined
   const commentTarget = focusedItem !== undefined && items[focusedItem]?.kind === 'code' ? focusedItem : items.findIndex(item => item.kind === 'code')
   const stepped = focusedItem !== undefined && items[focusedItem]?.kind === 'walkthrough' ? focusedItem : items.findIndex(item => item.kind === 'walkthrough')
@@ -244,7 +264,6 @@ export const ReviewPoint = memo(function ReviewPoint({
                 {...card}
                 {...shared}
                 item={item}
-                highlight={active?.item === index ? active.lines : undefined}
                 commentSignal={index === commentTarget ? commentSignal : undefined}
               />
             )
@@ -272,11 +291,16 @@ export const ReviewPoint = memo(function ReviewPoint({
           }
           const step = walk?.item === index ? walk.step : null
           const current = step === null ? undefined : item.steps[step]
+          const codeIndex = (current ?? item.steps[0]).item
+          const code = items[codeIndex]
           return (
             <ItemCard key={key} {...card} item={item}>
-              <div className="grid gap-3">
-                {item.svg ? <Diagram svg={item.svg} nodes={current?.nodes} edges={current?.edges} /> : null}
-                <Walkthrough steps={item.steps} step={step} onStep={next => setWalk({ item: index, step: next })} />
+              <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+                <div className="grid content-start gap-4 self-start lg:sticky lg:top-6">
+                  {item.svg ? <Diagram svg={item.svg} nodes={current?.nodes} edges={current?.edges} /> : null}
+                  <Walkthrough steps={item.steps} step={step} onStep={next => setWalk({ item: index, step: next })} />
+                </div>
+                {code?.kind === 'code' ? <StepCode key={codeIndex} {...shared} item={code} lines={current?.lines} /> : null}
               </div>
             </ItemCard>
           )
