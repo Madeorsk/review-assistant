@@ -1,5 +1,6 @@
 import type { EditorView } from '@codemirror/view'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { scrollIntoViewSteady } from '@/lib/scroll'
 import type { Workspace } from '../api.ts'
 import { connectLanguageServer, createNavigation, type Navigation } from './navigation.ts'
 
@@ -49,7 +50,7 @@ export const useNavigableCard = (navigation: Navigation | undefined, file: strin
       card.classList.remove('animate-flash')
       void card.offsetWidth
       card.classList.add('animate-flash')
-      card.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      scrollIntoViewSteady(card, 'nearest')
     })
   }, [navigation, view, file])
   return { cardRef, onView: setView }

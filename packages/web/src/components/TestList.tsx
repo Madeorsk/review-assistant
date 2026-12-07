@@ -2,6 +2,7 @@ import { anchorLabel, type DiffFile, type Review, type TestEntry } from '@review
 import { Check as CheckIcon, Code, Flag } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { scrollIntoViewSteady } from '@/lib/scroll'
 import { cn } from '@/lib/utils'
 import { api, useFileText } from '../api.ts'
 import { CommentableCode } from './CommentableCode.tsx'
@@ -47,7 +48,7 @@ const TestRow = ({ test, focused, challengeSignal, ...shared }: Shared & { test:
   const label = `${test.file}:${test.range.start}-${test.range.end}`
 
   useEffect(() => {
-    if (focused) row.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (focused && row.current) return scrollIntoViewSteady(row.current, 'center')
   }, [focused])
 
   useEffect(() => {

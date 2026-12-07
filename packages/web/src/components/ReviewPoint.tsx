@@ -1,5 +1,6 @@
 import { isChunkReviewed, isUnchangedChunk, type Chunk, type DiffFile, type LineRange, type Review, type ReviewPoint as Point } from '@review-assistant/core'
 import { useEffect, useRef, useState } from 'react'
+import { scrollIntoViewSteady } from '@/lib/scroll'
 import { cn } from '@/lib/utils'
 import { api, useFileText } from '../api.ts'
 import { Check } from './Check.tsx'
@@ -52,7 +53,7 @@ const ChunkCard = ({
   const label = `${chunk.file}:${chunk.range.start}-${chunk.range.end}`
 
   useEffect(() => {
-    if (focused) cardRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    if (focused && cardRef.current) return scrollIntoViewSteady(cardRef.current)
   }, [focused])
 
   return (
@@ -149,11 +150,11 @@ export const ReviewPoint = ({
   }, [focused, steps.length])
 
   useEffect(() => {
-    if (headerFocused && onFocus) article.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    if (headerFocused && onFocus && article.current) return scrollIntoViewSteady(article.current)
   }, [headerFocused])
 
   useEffect(() => {
-    if (focused && focusedVisuals) visualsBox.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    if (focused && focusedVisuals && visualsBox.current) return scrollIntoViewSteady(visualsBox.current, 'nearest')
   }, [focused, focusedVisuals])
 
   return (
