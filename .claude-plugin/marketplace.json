@@ -1,0 +1,12 @@
+{
+  "name": "review-assistant",
+  "owner": { "name": "Madeorsk" },
+  "description": "Review assistant for branches written by Claude.",
+  "plugins": [
+    {
+      "name": "review-assistant",
+      "source": "./packages/mod/plugin",
+      "description": "Review AI-written branches: review points, test verdicts, and comment threads the agent answers and fixes."
+    }
+  ]
+}

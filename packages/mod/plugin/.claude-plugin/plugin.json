@@ -1,6 +1,7 @@
 {
   "name": "review-assistant",
   "version": "0.1.0",
+  "author": { "name": "Madeorsk" },
   "description": "Review AI-written branches: review points, test verdicts, and comment threads the agent answers and fixes.",
   "types": "./types/index.d.ts"
 }
