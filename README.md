@@ -135,6 +135,7 @@ It starts a small local server and links the review from the pane. The web view 
 | **Enter** or **Space** | Check the focused item, or the whole point |
 | **c** | Comment on the focused code |
 | **t** | Switch between points and tests |
+| **u** | Jump to the first unchecked item, then to the first test left to judge |
 | **o** / **h** | Mark a test OK / challenge it |
 
 Select lines in any code view to comment on exactly those lines.

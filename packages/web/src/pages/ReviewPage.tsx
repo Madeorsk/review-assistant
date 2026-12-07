@@ -19,6 +19,7 @@ const SHORTCUTS = [
   ['↓ ↑ / j k', 'next, previous item'],
   ['Enter / Space', 'check item or point, OK test'],
   ['t', 'points ↔ tests'],
+  ['u', 'first unchecked'],
   ['c', 'comment'],
   ['o', 'OK'],
   ['h', 'challenge'],
@@ -54,6 +55,14 @@ export const nextUncheckedItem = (review: Review, focus: ReviewFocus) => {
   return [...items.slice(index + 1), ...items.slice(0, Math.max(index, 0))].find(
     item => item.item !== undefined && !sameItem(focus, item) && !isItemChecked(review, item),
   )
+}
+
+/** The first unchecked item in reading order, never a point's header, else the first test without a verdict; `undefined` when all are done. */
+export const firstUnchecked = (review: Review): ReviewFocus | undefined => {
+  const item = pointItems(review).find(entry => entry.item !== undefined && !isItemChecked(review, entry))
+  if (item) return item
+  const test = review.tests.find(candidate => candidate.verdict === 'none')
+  return test && { kind: 'test', id: test.id }
 }
 
 /** The first unreviewed point ranked after `pointId`, wrapping around; `undefined` when every other point is reviewed. */
@@ -120,6 +129,7 @@ const Progress = ({ label, done, total }: { label: string; done: number; total: 
  * The review of the branch the server runs in: a sidebar with progress, ranked points, tests and non-critical files,
  * and either every point stacked, the focused one standing out, or the tests, or a file, with peek cards under them.
  * Keys: Down/Up (outside code) or j/k step through point headers and their items, or tests; t switches between points and tests;
+ * u focuses the first unchecked item, never a point header, or the first test left to judge once every item is checked;
  * Enter or Space checks the focused item or whole point, or marks the focused test OK, then focuses the next one left; c comments on the focused code item;
  * o also marks the focused test OK and h challenges it.
  */
@@ -206,6 +216,10 @@ export const ReviewPage = () => {
       Enter: toggle,
       ' ': toggle,
       t: () => switchView(review),
+      u: () => {
+        const next = firstUnchecked(review)
+        if (next) setFocus(next)
+      },
       c: point && (() => setSignal(last => ({ focus: focus!, count: (last?.count ?? 0) + 1 }))),
       o: test && (() => judge(review, test)),
       h: test && (() => setSignal(last => ({ focus: focus!, count: (last?.count ?? 0) + 1 }))),

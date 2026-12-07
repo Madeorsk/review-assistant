@@ -303,6 +303,32 @@ describe('ReviewPage', () => {
       expect(posts().at(-1)).toEqual({ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true, item: 1 } })
     })
 
+    it('jumps with u to the first unchecked item, skipping point titles and checked items', async () => {
+      const items = [
+        { kind: 'text' as const, title: 'First', markdown: 'Already read.' },
+        { kind: 'code' as const, title: 'Second', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'n' },
+      ]
+      review = aReview({ points: [{ ...aReview().points[1], items, reviewedItems: [0] }, { ...aReview().points[0], reviewedItems: [0] }] })
+      render(<ReviewPage />)
+      await screen.findByText('points 1/2 · tests 0/1')
+      await userEvent.keyboard('u')
+      expect(focusedItem()).toEqual(['Changes b', 'Item 2 of 2'])
+
+      await userEvent.keyboard('jj')
+      expect(focusedItem()).toEqual(['Exports both', 'Item 1 of 1'])
+      await userEvent.keyboard('u')
+      expect(focusedItem()).toEqual(['Changes b', 'Item 2 of 2'])
+    })
+
+    it('jumps with u to the first test left to judge once every item is checked', async () => {
+      review = aReview({ points: aReview().points.map(point => ({ ...point, reviewedItems: [0] })) })
+      render(<ReviewPage />)
+      await screen.findByText('points 1/2 · tests 0/1')
+      await userEvent.keyboard('u')
+      const tests = screen.getByRole('region', { name: 'Tests' })
+      expect(within(tests).getByRole('listitem', { name: 'b is 3' })).toHaveAttribute('aria-current', 'true')
+    })
+
     it('leaves the arrows to the code view when it has the focus', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
