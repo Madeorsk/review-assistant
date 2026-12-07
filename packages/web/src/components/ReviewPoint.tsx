@@ -208,16 +208,26 @@ export const ReviewPoint = memo(function ReviewPoint({
         focused ? 'border-primary opacity-100' : 'cursor-pointer border-transparent opacity-35 hover:opacity-70',
       )}
     >
-      <header className={cn('grid gap-1.5 rounded-lg', headerFocused && cn('bg-muted/40 p-2', FOCUS_RING))}>
+      <header className={cn('-mx-3 grid gap-2 rounded-xl px-3 py-2.5 transition-colors', headerFocused && 'bg-primary/[0.07]')}>
         <div className="flex items-center gap-3">
-          <h2 className={cn('font-semibold tracking-tight', focused ? 'text-xl' : 'text-lg')}>{`#${point.rank} ${point.title}`}</h2>
+          <span
+            className={cn(
+              'rounded-lg px-2 font-mono text-sm leading-7 font-semibold tabular-nums',
+              headerFocused ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+            )}
+          >
+            {`#${point.rank}`}
+          </span>
+          <h2 aria-label={`#${point.rank} ${point.title}`} className="text-2xl font-bold tracking-tight">
+            {point.title}
+          </h2>
           <span className="ml-auto">
             <Check label="Reviewed" checked={point.reviewed} onChange={checked => (onCheck ? onCheck(point.id, checked) : shared.act(() => api.setReviewed(point.id, checked)))} />
           </span>
         </div>
-        <p className="max-w-[70ch] text-sm text-muted-foreground">{point.explanation}</p>
+        <p className="max-w-[70ch] text-base text-muted-foreground">{point.explanation}</p>
       </header>
-      <div className="grid min-w-0 gap-4">
+      <div className="ml-4 grid min-w-0 gap-4 border-l-2 border-border/70 pl-6">
         {items.map((item, index) => {
           const card = {
             index,
