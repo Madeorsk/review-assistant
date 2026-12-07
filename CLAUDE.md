@@ -4,7 +4,8 @@
 
 The next-generation AI-assisted code review: the reviewer ends up understanding everything about the code the agent produced, not just approving a diff.
 
-- Every review point teaches. Code chunks come with pedagogical content: a clear explanation, notes on each chunk's role, and when a flow is worth seeing, a diagram and an animated walkthrough.
+- Every review point teaches. It holds whatever helps understand the change, each item checked on its own: code, a diagram, an image, an animated walkthrough, a short text.
+- Text is extremely simple: plain words, short sentences, never a wall of text. People get lost otherwise.
 - Graphic, very user friendly, comprehension driven. Judge every feature by how much it helps someone understand the change.
 - The reviewer stays in control: comments and test challenges reach the agent from the app directly, no copy-paste.
 
