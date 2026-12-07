@@ -2,8 +2,8 @@ import { batchableThreads } from './batch.ts'
 import { hunkLines, hunksOverlapping, type CodeLine, type DiffFile } from './diff.ts'
 import type { Anchor, Chunk, LineRange, Review } from './review.ts'
 
-/** The entry a review UI shows in detail. `chunk` picks a point's chunk, the first by default. */
-export type ReviewFocus = { kind: 'point' | 'test' | 'file'; id: string; chunk?: number }
+/** The entry a review UI shows in detail. On a point, `chunk` picks one of its chunks and `visuals` its diagram and walkthrough; neither is the point itself. */
+export type ReviewFocus = { kind: 'point' | 'test' | 'file'; id: string; chunk?: number; visuals?: boolean }
 
 /** What a review UI shows in detail: a file, optionally narrowed to a range. `testId` is set on a test, `reviewed` on a point. */
 export type FocusTarget = { file: string; range?: LineRange; title: string; reviewed?: boolean; testId?: string; verdict?: Review['tests'][number]['verdict'] }

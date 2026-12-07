@@ -1,4 +1,4 @@
-import { progress, rankedPoints, type Review, type ReviewFocus } from '@review-assistant/core'
+import { hasVisuals, isChunkReviewed, progress, rankedPoints, type Review, type ReviewFocus } from '@review-assistant/core'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -12,22 +12,53 @@ import { useNavigation } from '../components/useNavigation.ts'
 const SECTION_TITLE = 'mt-5 mb-1.5 px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase'
 
 const SHORTCUTS = [
-  ['↓ ↑ / j k', 'next, previous'],
-  ['Enter / Space', 'check point, OK test'],
+  ['↓ ↑ / j k', 'next, previous item'],
+  ['Enter / Space', 'check item or point, OK test'],
   ['t', 'points ↔ tests'],
   ['c', 'comment'],
   ['o', 'OK'],
   ['h', 'challenge'],
 ] as const
 
-/** The point or test `delta` steps from the focused one, wrapping around; the first one when nothing of that kind is focused. */
+/** Every focusable item of the points in reading order: each point's header, then, unless it is reviewed, its chunks and its visuals. */
+export const pointItems = (review: Review): ReviewFocus[] =>
+  rankedPoints(review).flatMap(point => [
+    { kind: 'point' as const, id: point.id },
+    ...(point.reviewed
+      ? []
+      : [
+          ...point.chunks.map((_, chunk) => ({ kind: 'point' as const, id: point.id, chunk })),
+          ...(hasVisuals(point) ? [{ kind: 'point' as const, id: point.id, visuals: true }] : []),
+        ]),
+  ])
+
+const sameItem = (a: ReviewFocus | null, b: ReviewFocus) => a?.kind === b.kind && a.id === b.id && a.chunk === b.chunk && !!a.visuals === !!b.visuals
+
+/** Whether a point's chunk or visuals item is checked. */
+const isItemChecked = (review: Review, item: ReviewFocus) => {
+  const point = review.points.find(candidate => candidate.id === item.id)
+  if (!point) return false
+  return item.chunk !== undefined ? isChunkReviewed(point, item.chunk) : !!point.visualsReviewed
+}
+
+/**
+ * The point item or test `delta` steps from the focused one, wrapping around; the first one when nothing of that kind is focused.
+ * Points step through their header, chunks and visuals.
+ */
 export const stepFocus = (review: Review, focus: ReviewFocus | null, delta: number): ReviewFocus | null => {
-  const ids = focus?.kind === 'test' ? review.tests.map(test => test.id) : rankedPoints(review).map(point => point.id)
-  if (!ids.length) return focus
-  const kind = focus?.kind === 'test' ? 'test' : 'point'
-  const index = focus?.kind === kind ? ids.indexOf(focus.id) : -1
-  const next = index < 0 ? 0 : (index + delta + ids.length) % ids.length
-  return { kind, id: ids[next] }
+  const items: ReviewFocus[] = focus?.kind === 'test' ? review.tests.map(test => ({ kind: 'test', id: test.id })) : pointItems(review)
+  if (!items.length) return focus
+  const index = items.findIndex(item => sameItem(focus, item))
+  return items[index < 0 ? 0 : (index + delta + items.length) % items.length]
+}
+
+/** The first unchecked chunk or visuals listed after `focus`, wrapping around; `undefined` when no other is left. */
+export const nextUncheckedItem = (review: Review, focus: ReviewFocus) => {
+  const items = pointItems(review)
+  const index = items.findIndex(item => sameItem(focus, item))
+  return [...items.slice(index + 1), ...items.slice(0, Math.max(index, 0))].find(
+    item => (item.chunk !== undefined || item.visuals) && !sameItem(focus, item) && !isItemChecked(review, item),
+  )
 }
 
 /** The first unreviewed point ranked after `pointId`, wrapping around; `undefined` when every other point is reviewed. */
@@ -64,8 +95,8 @@ const Progress = ({ label, done, total }: { label: string; done: number; total: 
 /**
  * The review of the branch the server runs in: a sidebar with progress, ranked points, tests and non-critical files,
  * and either every point stacked, the focused one standing out, or the tests, or a file, with peek cards under them.
- * Keys: Down/Up (outside code) or j/k next and previous point or test, t switches between points and tests,
- * Enter or Space checks the focused point or marks the focused test OK, then focuses the next one left, c comments on its focused chunk,
+ * Keys: Down/Up (outside code) or j/k step through point headers, chunks and diagrams, or tests; t switches between points and tests;
+ * Enter or Space checks the focused chunk, diagram or whole point, or marks the focused test OK, then focuses the next one left; c comments on the focused chunk;
  * o also marks the focused test OK and h challenges it.
  */
 export const ReviewPage = () => {
@@ -89,6 +120,13 @@ export const ReviewPage = () => {
     act(() => api.setReviewed(pointId, checked))
     const next = checked ? nextUnreviewed(review, pointId) : undefined
     if (next) setFocus({ kind: 'point', id: next.id })
+  }
+
+  /** Saves a chunk's or the visuals' check; checking moves the focus to the next unchecked item. */
+  const checkItem = (review: Review, item: ReviewFocus, checked: boolean) => {
+    act(() => api.setReviewed(item.id, checked, item.chunk !== undefined ? { chunk: item.chunk } : { visuals: true }))
+    const next = checked ? nextUncheckedItem(review, item) : undefined
+    if (next) setFocus(next)
   }
 
   /** Toggles a test's OK; marking it OK moves the focus to the next test without a verdict. */
@@ -117,13 +155,17 @@ export const ReviewPage = () => {
     const inCode = event.target instanceof Element && !!event.target.closest('.cm-editor')
     const point = focus?.kind === 'point' ? review.points.find(candidate => candidate.id === focus.id) : undefined
     const test = focus?.kind === 'test' ? review.tests.find(candidate => candidate.id === focus.id) : undefined
+    const onItem = focus && (focus.chunk !== undefined || focus.visuals)
+    const toggle = point
+      ? () => (onItem ? checkItem(review, focus!, !isItemChecked(review, focus!)) : check(review, point.id, !point.reviewed))
+      : test && (() => judge(review, test))
     const handlers: Record<string, (() => void) | undefined> = {
       j: () => setFocus(stepFocus(review, focus, 1)),
       k: () => setFocus(stepFocus(review, focus, -1)),
       ArrowDown: inCode ? undefined : () => setFocus(stepFocus(review, focus, 1)),
       ArrowUp: inCode ? undefined : () => setFocus(stepFocus(review, focus, -1)),
-      Enter: point ? () => check(review, point.id, !point.reviewed) : test && (() => judge(review, test)),
-      ' ': point ? () => check(review, point.id, !point.reviewed) : test && (() => judge(review, test)),
+      Enter: toggle,
+      ' ': toggle,
       t: () => switchView(review),
       c: point && (() => setSignal(last => ({ focus: focus!, count: (last?.count ?? 0) + 1 }))),
       o: test && (() => judge(review, test)),
@@ -225,9 +267,9 @@ export const ReviewPage = () => {
                     {point.chunks.map((chunk, index) =>
                       entry(
                         `chunk:${point.id}:${index}`,
-                        false,
+                        focus?.chunk === index,
                         () => setFocus({ kind: 'point', id: point.id, chunk: index }),
-                        <span className="text-xs text-muted-foreground">{chunk.title}</span>,
+                        <span className="text-xs text-muted-foreground">{`${isChunkReviewed(point, index) ? '☑' : '☐'} ${chunk.title}`}</span>,
                       ),
                     )}
                   </ul>
@@ -292,7 +334,9 @@ export const ReviewPage = () => {
                       focused={focusedPoint?.id === point.id}
                       onFocus={() => setFocus({ kind: 'point', id: point.id })}
                       onCheck={checked => check(review, point.id, checked)}
+                      onCheckItem={(item, checked) => checkItem(review, { kind: 'point', id: point.id, ...item }, checked)}
                       focusedChunk={focusedPoint?.id === point.id ? focus?.chunk : undefined}
+                      focusedVisuals={focusedPoint?.id === point.id && !!focus?.visuals}
                       commentSignal={focusedPoint?.id === point.id ? focusSignal : undefined}
                       review={review}
                       files={files}

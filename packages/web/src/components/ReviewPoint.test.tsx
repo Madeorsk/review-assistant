@@ -192,6 +192,23 @@ describe('ReviewPoint', () => {
     })
   })
 
+  it('checks a chunk on its own, and collapses a checked chunk to its title row', async () => {
+    show({ point: { ...point, reviewedChunks: [1] } })
+    expect(within(card(2)).queryByText('Logged here')).not.toBeInTheDocument()
+    expect(card(2).querySelector('.cm-editor')).toBeNull()
+    await userEvent.click(within(card(2)).getByRole('button', { name: 'Show chunk' }))
+    expect(within(card(2)).getByText('Logged here')).toBeInTheDocument()
+
+    await userEvent.click(within(card(1)).getByRole('checkbox', { name: 'Chunk reviewed' }))
+    expect(posts).toEqual([{ path: '/api/reviewed', body: { id: 'p1', reviewed: true, chunk: 0 } }])
+  })
+
+  it('checks the diagram and walkthrough on their own', async () => {
+    show({ point: { ...point, diagram: '<svg viewBox="0 0 1 1"/>' } })
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Diagram reviewed' }))
+    expect(posts).toEqual([{ path: '/api/reviewed', body: { id: 'p1', reviewed: true, visuals: true } }])
+  })
+
   it('offers to open a chunk in the editor only when the server has one', () => {
     show({ openInEditor: true })
     expect(within(card(1)).getByRole('button', { name: 'Open in editor' })).toBeInTheDocument()

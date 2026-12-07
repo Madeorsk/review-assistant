@@ -210,28 +210,52 @@ describe('ReviewPage', () => {
   })
 
   describe('keyboard', () => {
-    it('moves to the next and previous point with j and k, wrapping around', async () => {
+    /** The focused point, and its focused chunk card or diagram panel when one is. */
+    const focusedItem = () => {
+      const article = screen.getAllByRole('article').find(element => element.getAttribute('aria-current') === 'true')
+      const item = article?.querySelector('section[aria-current="true"], aside[aria-current="true"]')
+      return [article?.getAttribute('aria-label'), item?.getAttribute('aria-label')?.split(':')[0] ?? 'header']
+    }
+
+    it('steps through point headers and their chunks with j and k, wrapping around, a reviewed point only by its header', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
-      const focused = () => screen.getAllByRole('article').find(article => article.getAttribute('aria-current') === 'true')?.getAttribute('aria-label')
-      expect(focused()).toBeUndefined()
+      expect(focusedItem()).toEqual([undefined, 'header'])
       await userEvent.keyboard('j')
-      expect(focused()).toBe('Changes b')
+      expect(focusedItem()).toEqual(['Changes b', 'header'])
       await userEvent.keyboard('j')
-      expect(focused()).toBe('Exports both')
+      expect(focusedItem()).toEqual(['Changes b', 'Chunk 1 of 1'])
       await userEvent.keyboard('j')
-      expect(focused()).toBe('Changes b')
+      expect(focusedItem()).toEqual(['Exports both', 'header'])
+      await userEvent.keyboard('j')
+      expect(focusedItem()).toEqual(['Changes b', 'header'])
       await userEvent.keyboard('k')
-      expect(focused()).toBe('Exports both')
+      expect(focusedItem()).toEqual(['Exports both', 'header'])
     })
 
-    it('moves between points with the Down and Up arrows', async () => {
+    it('steps through items with the Down and Up arrows', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
       await userEvent.keyboard('{ArrowDown}{ArrowDown}')
-      expect(point('Exports both')).toHaveAttribute('aria-current', 'true')
+      expect(focusedItem()).toEqual(['Changes b', 'Chunk 1 of 1'])
       await userEvent.keyboard('{ArrowUp}')
-      expect(point('Changes b')).toHaveAttribute('aria-current', 'true')
+      expect(focusedItem()).toEqual(['Changes b', 'header'])
+    })
+
+    it('checks the focused chunk with Enter and moves to the next unchecked chunk', async () => {
+      const chunks = [
+        { title: 'First', file: 'src/a.ts', range: { start: 1, end: 1 }, note: 'n' },
+        { title: 'Second', file: 'src/a.ts', range: { start: 2, end: 2 }, note: 'n' },
+      ]
+      review = aReview({ points: [{ ...aReview().points[1], chunks }, aReview().points[0]] })
+      render(<ReviewPage />)
+      await screen.findByText('points 1/2 · tests 0/1')
+      await userEvent.keyboard('jj{Enter}')
+      expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true, chunk: 0 } }])
+      expect(focusedItem()).toEqual(['Changes b', 'Chunk 2 of 2'])
+
+      await userEvent.click(within(point('Changes b')).getAllByRole('checkbox', { name: 'Chunk reviewed' })[1])
+      expect(posts().at(-1)).toEqual({ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true, chunk: 1 } })
     })
 
     it('leaves the arrows to the code view when it has the focus', async () => {
@@ -245,10 +269,10 @@ describe('ReviewPage', () => {
       expect(point('Changes b')).toHaveAttribute('aria-current', 'true')
     })
 
-    it('checks the focused point with Enter or Space, and unchecks a checked one', async () => {
+    it('checks the whole point with Enter or Space on its header, and unchecks a checked one', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
-      await userEvent.keyboard('j{Enter}j ')
+      await userEvent.keyboard('j{Enter}jj ')
       expect(posts()).toEqual([
         { method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true } },
         { method: 'POST', path: '/api/reviewed', body: { id: 'p2', reviewed: false } },
@@ -270,8 +294,8 @@ describe('ReviewPage', () => {
     it('keeps the focus when unchecking a point', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
-      await userEvent.keyboard('jj ')
-      expect(point('Exports both')).toHaveAttribute('aria-current', 'true')
+      await userEvent.keyboard('jjj ')
+      expect(focusedItem()).toEqual(['Exports both', 'header'])
     })
 
     it('no longer checks a point with x', async () => {
