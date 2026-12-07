@@ -190,12 +190,11 @@ describe('ReviewPoint', () => {
     })
   })
 
-  it('checks a chunk on its own, and collapses a checked chunk to its title row', async () => {
+  it('checks a chunk on its own, a checked chunk staying open', async () => {
     show({ point: { ...point, reviewedChunks: [1] } })
-    expect(within(card(2)).queryByText('Logged here')).not.toBeInTheDocument()
-    expect(card(2).querySelector('.cm-editor')).toBeNull()
-    await userEvent.click(within(card(2)).getByRole('button', { name: 'Show chunk' }))
+    expect(within(card(2)).getByRole('checkbox', { name: 'Chunk reviewed' })).toBeChecked()
     expect(within(card(2)).getByText('Logged here')).toBeInTheDocument()
+    await waitFor(() => expect(card(2).querySelector('.cm-editor')).not.toBeNull())
 
     await userEvent.click(within(card(1)).getByRole('checkbox', { name: 'Chunk reviewed' }))
     expect(posts).toEqual([{ path: '/api/reviewed', body: { id: 'p1', reviewed: true, chunk: 0 } }])
