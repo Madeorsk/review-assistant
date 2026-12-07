@@ -3,6 +3,7 @@ import type { EngineInterface, RenderInput } from 'claude-code'
 import {
   anchorLabel,
   chunkLines,
+  isChunkReviewed,
   clickLine,
   focusTarget,
   initialSelection,
@@ -179,8 +180,13 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
           back
         </Button>
         {point ? (
-          <Button key="reviewed" hotkey="x" onPress={() => act(() => service.user.setReviewed(point.id, !point.reviewed))}>
-            {point.reviewed ? '☑ Reviewed' : '☐ Reviewed'}
+          <Button key="chunk-reviewed" hotkey="x" onPress={() => act(() => service.user.setChunkReviewed(point.id, active, !isChunkReviewed(point, active)))}>
+            {isChunkReviewed(point, active) ? '☑ Chunk reviewed' : '☐ Chunk reviewed'}
+          </Button>
+        ) : null}
+        {point ? (
+          <Button key="reviewed" hotkey="a" onPress={() => act(() => service.user.setReviewed(point.id, !point.reviewed))}>
+            {point.reviewed ? '☑ Point reviewed' : '☐ Point reviewed'}
           </Button>
         ) : null}
         {point && point.chunks.length > 1 ? (
@@ -216,7 +222,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
           {point.chunks.map((other, index) => (
             <Box key={`chunk:${index}`} flexDirection="column">
               <Button key={`chunk:${index}`} plain dimColor={index !== active} onPress={() => goToChunk(index)}>
-                {`${index === active ? '▾' : '▸'} ${index + 1}/${point.chunks.length} ${other.title} `}
+                {`${index === active ? '▾' : '▸'} ${check(isChunkReviewed(point, index))} ${index + 1}/${point.chunks.length} ${other.title} `}
                 <Text dimColor>{`${other.file}:${other.range.start}-${other.range.end}`}</Text>
               </Button>
               {index === active ? <Text dimColor>{other.note}</Text> : null}
