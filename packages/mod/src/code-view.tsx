@@ -1,82 +1,21 @@
-import { isSelected, type CodeLine, type LineSelection } from '@review-assistant/core'
+import type { CodeLine, LineRange } from '@review-assistant/core'
 import type { Ui } from './ui.ts'
-
-const MAX_CHARS_PER_DRAWING = 100_000
-
-/** Splits lines into groups each drawable in one pass, a long line alone when it exceeds the limit by itself. */
-export const chunkLines = (lines: readonly CodeLine[], limit = MAX_CHARS_PER_DRAWING) => {
-  const chunks: CodeLine[][] = []
-  let current: CodeLine[] = []
-  let size = 0
-  for (const line of lines) {
-    const length = line.text.length + 1
-    if (current.length && size + length > limit) {
-      chunks.push(current)
-      current = []
-      size = 0
-    }
-    current.push(line)
-    size += length
-  }
-  if (current.length) chunks.push(current)
-  return chunks
-}
 
 const BACKGROUND = { add: 'diffAddedDimmed', delete: 'diffRemovedDimmed', context: undefined } as const
 
 /**
- * Draws lines with their numbers, the selected range marked, highlighted by `path`'s language.
- * Each selectable line is a Button keyed `<keyPrefix>:<line>`: a press calls `onLine`.
- * The keyboard moves the cursor with `j`/`k` and anchors a range with `v` through `onMove` and `onAnchor`.
+ * Draws code lines, one row each, with their numbers and highlighted by `path`'s language.
+ * Lines inside `marked` carry a bar before their number. Rows are keyed `<keyPrefix>:<index>`.
  */
-export const codeView = (
-  ui: Ui,
-  props: {
-    keyPrefix: string
-    path: string
-    lines: readonly CodeLine[]
-    selection?: LineSelection
-    onLine: (line: number) => void
-    onMove: (delta: number) => void
-    onAnchor: () => void
-  },
-) => {
-  const { Box, Text, Button, Code } = ui
-  const row = (line: CodeLine, index: number) => {
-    const selected = line.line !== undefined && isSelected(props.selection, line.line)
-    const isCursor = line.line !== undefined && props.selection?.cursor === line.line
-    const marker = isCursor ? '▶' : selected ? '┃' : ' '
+export const codeRows = (ui: Ui, props: { keyPrefix: string; path: string; lines: readonly CodeLine[]; marked?: LineRange }) => {
+  const { Box, Text, Code } = ui
+  return props.lines.map((line, index) => {
+    const marked = !!props.marked && line.line !== undefined && line.line >= props.marked.start && line.line <= props.marked.end
     return (
-      <Box key={`${props.keyPrefix}:row:${index}`} flexDirection="row" backgroundColor={BACKGROUND[line.kind]}>
-        {line.line === undefined ? (
-          <Text dimColor>{'      -'}</Text>
-        ) : (
-          <Button key={`${props.keyPrefix}:${line.line}`} plain dimColor={!selected} onPress={() => props.onLine(line.line!)}>
-            {`${marker}${String(line.line).padStart(5)} `}
-          </Button>
-        )}
+      <Box key={`${props.keyPrefix}:${index}`} flexDirection="row" backgroundColor={BACKGROUND[line.kind]}>
+        <Text dimColor={!marked}>{`${marked ? '┃' : ' '}${line.line === undefined ? '    -' : String(line.line).padStart(5)} `}</Text>
         <Code source={line.text} path={props.path} wrap="truncate-end" />
       </Box>
     )
-  }
-  return (
-    <Box flexDirection="column">
-      {chunkLines(props.lines).map((chunk, index) => (
-        <Box key={`${props.keyPrefix}:chunk:${index}`} flexDirection="column">
-          {chunk.map((line, offset) => row(line, index * 100_000 + offset))}
-        </Box>
-      ))}
-      <Box flexDirection="row" gap={2}>
-        <Button key={`${props.keyPrefix}:down`} hotkey="j" plain onPress={() => props.onMove(1)}>
-          down
-        </Button>
-        <Button key={`${props.keyPrefix}:up`} hotkey="k" plain onPress={() => props.onMove(-1)}>
-          up
-        </Button>
-        <Button key={`${props.keyPrefix}:anchor`} hotkey="v" plain onPress={props.onAnchor}>
-          {props.selection?.anchor === undefined ? 'start range' : 'end range'}
-        </Button>
-      </Box>
-    </Box>
-  )
+  })
 }

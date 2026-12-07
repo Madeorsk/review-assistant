@@ -6,27 +6,11 @@ import type { LineRange } from './review.ts'
  */
 export type LineSelection = { cursor: number; anchor?: number }
 
-/** Selection on the first selectable line, `undefined` when there is none. */
-export const initialSelection = (lines: readonly number[]): LineSelection | undefined =>
-  lines.length ? { cursor: lines[0] } : undefined
-
 /** Inclusive range covered by the selection. */
 export const selectedRange = (selection: LineSelection): LineRange => {
   const other = selection.anchor ?? selection.cursor
   return { start: Math.min(other, selection.cursor), end: Math.max(other, selection.cursor) }
 }
-
-/** Moves the cursor `delta` selectable lines, clamped to the first and last. Keeps the anchor. */
-export const moveCursor = (selection: LineSelection, lines: readonly number[], delta: number): LineSelection => {
-  if (!lines.length) return selection
-  const index = Math.max(0, lines.indexOf(selection.cursor))
-  const next = lines[Math.min(lines.length - 1, Math.max(0, index + delta))]
-  return { ...selection, cursor: next }
-}
-
-/** Starts a range at the cursor, or drops the anchor when one is set. */
-export const toggleAnchor = (selection: LineSelection): LineSelection =>
-  selection.anchor === undefined ? { ...selection, anchor: selection.cursor } : { cursor: selection.cursor }
 
 /**
  * Applies a click on `line`: the first click selects the line and anchors a range there,

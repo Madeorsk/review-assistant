@@ -44,7 +44,7 @@ export const fakeRepo = (on: On) => {
   return files
 }
 
-export const REVIEW_PATH = '/repo/.claude/code-review/feat/x.json'
+export const REVIEW_PATH ='/repo/.claude/code-review/feat/x.json'
 
 /** Calls one of the mod's agent tools by its short name, as the model would. */
 export const callTool = ($: Parameters<TestBody>[0], name: string, input: Record<string, unknown> = {}) =>

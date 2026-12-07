@@ -112,7 +112,6 @@ describe('wake bridge', () => {
       props: { title: 'Review', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
     })
 
-    await ui.press({ key: 'point:p1' })
     await ui.press({ key: 'comment' })
     await ui.input({ key: 'composer:text', text: 'Rename it' })
 

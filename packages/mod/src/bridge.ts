@@ -45,7 +45,7 @@ export function startPolling($: EngineInterface) {
   $.clock.every(POLL_MS, () => void pollReview($))
 }
 
-/** Tracks main-conversation turns: no wake-up while one runs, a check as soon as it ends. */
+/** Tracks main-conversation turns: no wake-up while one runs; as one ends, the pane rereads the code it may have changed and a check runs. */
 export function trackTurns(on: On) {
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) await update($, busy, () => true)
@@ -55,6 +55,7 @@ export function trackTurns(on: On) {
     const result = await next(e)
     if (!e.agentId) {
       await update($, busy, () => false)
+      await refreshPane($)
       await wakeAgent($)
     }
     return result

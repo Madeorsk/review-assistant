@@ -1,11 +1,8 @@
-export type PaneFocus = { kind: 'point' | 'test'; id: string; item?: number }
-export type PaneSelection = { cursor: number; anchor?: number }
-export type PaneComposer = { kind: 'live' | 'batched'; applyNow: boolean; challenge?: boolean }
+export type PaneComposer = { kind: 'live' | 'batched'; applyNow: boolean; challenge?: boolean } | { reply: string }
 export type PaneView = {
-  focus: PaneFocus | null
-  selection: PaneSelection | null
+  cursor: string | null
+  previewOffset: number
   composer: PaneComposer | null
-  showNonCritical: boolean
 }
 
 declare module 'claude-code' {

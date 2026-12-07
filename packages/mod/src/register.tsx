@@ -1,7 +1,7 @@
 import type { Register } from 'claude-code'
 import { startPolling, trackTurns } from './bridge.ts'
 import { registerCommands, serveCommands } from './commands.ts'
-import { renderPane } from './pane.tsx'
+import { renderPane, trackCursor } from './pane.tsx'
 import { registerAgentTools, serveAgentTools } from './tools.ts'
 import { forgetWebServer, registerWebCommand, serveWebCommand } from './web.ts'
 
@@ -18,5 +18,6 @@ export const register: Register = on => {
   serveCommands(on)
   serveWebCommand(on)
   trackTurns(on)
+  trackCursor(on)
   on('ui.render', { component: 'Pane', requestId: 'review-assistant' }, ($, e) => renderPane($, e))
 }

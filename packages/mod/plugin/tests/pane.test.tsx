@@ -7,8 +7,10 @@ const PANE = {
   plugin: 'review-assistant',
   component: 'Pane',
   requestId: 'review-assistant',
-  props: { title: 'Review', isFocused: true, bodyColumns: 100, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+  props: { title: 'Review', isFocused: true, bodyColumns: 120, placement: 'inline', scroll: { offset: 0, bodyRows: 40 }, view: {} },
 } as const
+
+const UNFOCUSED = { ...PANE, props: { ...PANE.props, isFocused: false } } as const
 
 const thread = (overrides: Record<string, unknown> = {}) => ({
   id: 'th1',
@@ -42,6 +44,10 @@ const review = (overrides: Record<string, unknown> = {}) =>
 
 const saved = (files: Map<string, string>) => JSON.parse(files.get(REVIEW_PATH)!)
 
+const point = (items: unknown[], overrides: Record<string, unknown> = {}) => ({ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'e', items, reviewed: false, ...overrides })
+
+const judged = (verdict: string) => [{ id: 't1', file: 'src/a.test.ts', range: { start: 2, end: 2 }, title: 'uppercases two', verdict }]
+
 describe('review pane', () => {
   for (const surface of SURFACES) {
     test(`hints at /code-review-start without a review, on ${surface}`, async ($, on) => {
@@ -51,110 +57,134 @@ describe('review pane', () => {
       await ui.unmount()
     })
 
-    test(`lists ranked points, tests with verdicts, progress and collapsed non-critical files, on ${surface}`, async ($, on) => {
+    test(`shrinks to five lines while it does not hold the keys: progress, current row and how to start, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review())
+      const ui = await $.ui.mount({ ...UNFOCUSED, surface })
+
+      expect((await ui.findAll({ type: 'Text' })).map(found => found.text)).toEqual([
+        'feat/x  points 0/1 · tests 1/1 · batch 0',
+        '#1 Uppercase',
+        '> [ ] 1. Item title',
+        '  Uppercases the value',
+        'Click here or press ctrl+x tab to review: the arrows move, Enter checks.',
+      ])
+      expect(await ui.find({ key: 'point:p1' })).toBeUndefined()
+      await ui.unmount()
+    })
+
+    test(`asks for its full room once it takes the keys, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review())
+      const opened: { id: string; rows?: number }[] = []
+      on('ui.open', (_, e) => {
+        opened.push(e)
+        return { value: { isPlaced: true } }
+      })
+      const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, scroll: { offset: 0, bodyRows: 5 } }, surface })
+
+      expect(opened).toEqual([expect.objectContaining({ id: 'review-assistant', rows: 40 })])
+      await ui.unmount()
+    })
+
+    test(`draws no more list rows than its room holds, keeping the current one, so the arrows walk instead of scrolling, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      const items = Array.from({ length: 10 }, (_, index) => code({ title: `Item ${index + 1}` }))
+      files.set(REVIEW_PATH, review({ points: [point(items, { reviewedItems: [0, 1, 2, 3, 4, 5] })] }))
+      const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, scroll: { offset: 0, bodyRows: 8 } }, surface })
+
+      const rows = (await ui.findAll({ type: 'Button' })).filter(found => /^(point|item|test|files)/.test(found.key ?? ''))
+      expect(rows.map(found => found.key)).toEqual(['item:p1:4', 'item:p1:5', 'item:p1:6', 'item:p1:7'])
+      expect(await ui.find({ type: 'Text', text: 'Item 7' })).toBeDefined()
+      await ui.unmount()
+    })
+
+    test(`lists points, items, tests and non-critical files beside a preview of the first unchecked item, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review())
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      expect(await ui.find({ type: 'Text', text: 'points 0/1 · tests 1/1' })).toBeDefined()
-      expect((await ui.find({ key: 'point:p1' }))?.text).toContain('☐ #1 Uppercase')
-      expect((await ui.find({ key: 'test:t1' }))?.text).toContain('✓ uppercases two')
-      expect(await ui.find({ text: 'README.md' })).toBeUndefined()
-
-      await ui.press({ key: 'non-critical' })
-      expect(await ui.find({ type: 'Text', text: 'README.md' })).toBeDefined()
-      expect(await ui.find({ type: 'Button', text: 'README.md' })).toBeUndefined()
+      expect((await ui.find({ key: 'point:p1' }))?.text).toBe('[ ] #1 Uppercase 0/1')
+      expect((await ui.find({ key: 'item:p1:0' }))?.text).toBe('   [ ] 1. Item title')
+      expect((await ui.find({ key: 'test:t1' }))?.text).toBe('[x] test: uppercases two')
+      expect((await ui.find({ key: 'files' }))?.text).toBe('  Non-critical files (1)')
+      expect(await ui.find({ type: 'Text', text: 'Uppercases the value' })).toBeDefined()
+      expect(await ui.find({ type: 'Code', text: /^TWO$/ })).toBeDefined()
+      expect((await ui.find({ type: 'Text', text: /^enter:/ }))?.text).toBe('enter: toggle reviewed')
       await ui.unmount()
     })
 
-    test(`shows a point with its code items only, one at a time, on ${surface}`, async ($, on) => {
+    test(`checks an item on Enter and moves to the next one left, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
-      const items = [code({ note: 'Uppercases the value' }), code({ title: 'Pin it', file: 'src/a.test.ts', note: 'Pins it' })]
-      files.set(REVIEW_PATH, review({ points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'Two becomes TWO.', items, reviewed: false }] }))
+      files.set(REVIEW_PATH, review({ points: [point([code(), code({ title: 'Pin it', file: 'src/a.test.ts', note: 'Pins it' })])] }))
+      const ui = await $.ui.mount({ ...PANE, surface })
+
+      await ui.press({ key: 'item:p1:0' })
+
+      expect(saved(files).points[0]).toMatchObject({ reviewedItems: [0], reviewed: false })
+      expect((await ui.find({ key: 'item:p1:0' }))?.text).toBe('   [x] 1. Upper')
+      expect(await ui.find({ type: 'Text', text: 'Pins it' })).toBeDefined()
+      expect(await ui.find({ type: 'Code', text: /expect\(upper\("two"\)\)/ })).toBeDefined()
+      await ui.unmount()
+    })
+
+    test(`checks the point once its last item is, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review())
+      const ui = await $.ui.mount({ ...PANE, surface })
+
+      await ui.press({ key: 'item:p1:0' })
+
+      expect(saved(files).points[0]).toMatchObject({ reviewedItems: [0], reviewed: true })
+      expect(await ui.find({ type: 'Text', text: 'points 1/1 · tests 1/1 · batch 0' })).toBeDefined()
+      await ui.unmount()
+    })
+
+    test(`checks every item of a point on Enter on the point, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review({ points: [point([code(), { kind: 'text', title: 'Why', markdown: 'Callers expect capitals.' }])] }))
       const ui = await $.ui.mount({ ...PANE, surface })
 
       await ui.press({ key: 'point:p1' })
-      expect(await ui.find({ type: 'Text', text: 'Two becomes TWO.' })).toBeDefined()
-      expect((await ui.find({ key: 'item:1' }))?.text).toContain('2/2 Pin it src/a.test.ts:2-2')
-      expect(await ui.find({ key: 'line:2' })).toBeDefined()
-      expect(await ui.find({ key: 'line:1' })).toBeUndefined()
-      expect(await ui.find({ key: 'line:3' })).toBeUndefined()
-      expect(await ui.find({ key: 'previous-item' })).toBeUndefined()
 
-      await ui.press({ key: 'next-item' })
-      expect(await ui.find({ type: 'Code', text: /expect\(upper\("two"\)\)/ })).toBeDefined()
-      expect(await ui.find({ type: 'Code', text: /^TWO$/ })).toBeUndefined()
-      expect(await ui.find({ key: 'next-item' })).toBeUndefined()
+      expect(saved(files).points[0]).toMatchObject({ reviewedItems: [0, 1], reviewed: true })
+      expect((await ui.find({ key: 'point:p1' }))?.text).toBe('[x] #1 Uppercase 2/2')
       await ui.unmount()
     })
 
-    test(`shows text, diagram and image items in a short text form, on ${surface}`, async ($, on) => {
+    test(`toggles the OK verdict of a test on Enter, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review())
+      const ui = await $.ui.mount({ ...PANE, surface })
+
+      await ui.press({ key: 'test:t1' })
+
+      expect(saved(files).tests[0].verdict).toBe('none')
+      expect(await ui.find({ type: 'Text', text: 'points 0/1 · tests 0/1 · batch 0' })).toBeDefined()
+      await ui.unmount()
+    })
+
+    test(`previews text, diagram and image items in a short text form, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       const items = [
         { kind: 'text', title: 'Why', markdown: 'Callers expect capitals.' },
         { kind: 'diagram', title: 'Flow', svg: '<svg/>', note: 'a calls b' },
         { kind: 'image', title: 'Screen', path: 'docs/screen.png' },
       ]
-      files.set(REVIEW_PATH, review({ points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'e', items, reviewed: false }] }))
+      files.set(REVIEW_PATH, review({ points: [point(items)] }))
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'point:p1' })
-      expect(await ui.find({ type: 'Text', text: 'Callers expect capitals.' })).toBeDefined()
+      expect(await ui.find({ type: 'Markdown', text: 'Callers expect capitals.' })).toBeDefined()
       expect(await ui.find({ key: 'comment' })).toBeUndefined()
-      await ui.press({ key: 'item:1' })
+      await ui.press({ key: 'item:p1:0' })
       expect(await ui.find({ type: 'Text', text: 'a calls b' })).toBeDefined()
-      expect(await ui.find({ type: 'Text', text: /Diagram: open the web view/ })).toBeDefined()
-      await ui.press({ key: 'item:2' })
-      expect((await ui.find({ key: 'item:2' }))?.text).toContain('3/3 Screen docs/screen.png')
-      expect(await ui.find({ type: 'Text', text: /Image docs\/screen.png/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: 'Diagram: open the web view to see it.' })).toBeDefined()
+      await ui.press({ key: 'item:p1:1' })
+      expect(await ui.find({ type: 'Text', text: 'Image docs/screen.png: open the web view to see it.' })).toBeDefined()
       await ui.unmount()
     })
 
-    test(`checks a focused point as reviewed, on ${surface}`, async ($, on) => {
-      const files = fakeRepo(on)
-      files.set(REVIEW_PATH, review())
-      const ui = await $.ui.mount({ ...PANE, surface })
-
-      await ui.press({ key: 'point:p1' })
-      expect(await ui.find({ key: 'line:2' })).toBeDefined()
-      await ui.press({ key: 'reviewed' })
-
-      expect(saved(files).points[0].reviewed).toBe(true)
-      expect(await ui.find({ type: 'Text', text: 'points 1/1 · tests 1/1' })).toBeDefined()
-      await ui.unmount()
-    })
-
-    test(`checks the active item on its own, the point once all are, on ${surface}`, async ($, on) => {
-      const files = fakeRepo(on)
-      const items = [code(), { kind: 'text', title: 'Why', markdown: 'Callers expect capitals.' }]
-      files.set(REVIEW_PATH, review({ points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'e', items, reviewed: false }] }))
-      const ui = await $.ui.mount({ ...PANE, surface })
-
-      await ui.press({ key: 'point:p1' })
-      await ui.press({ key: 'item-reviewed' })
-      expect(saved(files).points[0]).toMatchObject({ reviewedItems: [0], reviewed: false })
-      expect((await ui.find({ key: 'item:0' }))?.text).toContain('☑ 1/2 Upper')
-
-      await ui.press({ key: 'next-item' })
-      await ui.press({ key: 'item-reviewed' })
-      expect(saved(files).points[0]).toMatchObject({ reviewedItems: [0, 1], reviewed: true })
-      await ui.unmount()
-    })
-
-    test(`toggles the OK verdict of a focused test, on ${surface}`, async ($, on) => {
-      const files = fakeRepo(on)
-      files.set(REVIEW_PATH, review())
-      const ui = await $.ui.mount({ ...PANE, surface })
-
-      await ui.press({ key: 'test:t1' })
-      await ui.press({ key: 'verdict-ok' })
-
-      expect(saved(files).tests[0].verdict).toBe('none')
-      expect(await ui.find({ type: 'Text', text: 'points 0/1 · tests 0/1' })).toBeDefined()
-      await ui.unmount()
-    })
-
-    test(`lists a walkthrough item's steps, a step showing its code item with its lines selected, on ${surface}`, async ($, on) => {
+    test(`lists a walkthrough's steps, a step previewing its code item with its lines marked, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       const steps = [
         { text: 'two becomes TWO', item: 1, lines: { start: 2, end: 2 } },
@@ -165,60 +195,47 @@ describe('review pane', () => {
         code({ title: 'Upper', range: { start: 1, end: 3 } }),
         code({ title: 'Pin it', file: 'src/a.test.ts', range: { start: 1, end: 3 } }),
       ]
-      files.set(REVIEW_PATH, review({ points: [{ id: 'p1', rank: 1, title: 'Uppercase', explanation: 'e', items, reviewed: false }] }))
+      files.set(REVIEW_PATH, review({ points: [point(items)] }))
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'point:p1' })
-      expect((await ui.find({ key: 'step:1' }))?.text).toContain('2. the test expects TWO')
+      expect((await ui.find({ key: 'step:p1:0:1' }))?.text).toBe('        2) the test expects TWO')
+      expect(await ui.find({ type: 'Text', text: '2) the test expects TWO' })).toBeDefined()
 
-      await ui.press({ key: 'step:1' })
-      expect((await ui.find({ key: 'item:2' }))?.text).toContain('▾ ☐ 3/3 Pin it src/a.test.ts:1-3')
-      expect((await ui.find({ key: 'line:2' }))?.text).toContain('┃')
-      expect((await ui.find({ key: 'line:3' }))?.text).toContain('▶')
+      await ui.press({ key: 'step:p1:0:0' })
+
+      expect(await ui.find({ type: 'Text', text: 'One run · step 2/2' })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /^ {5}1 $/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /^┃ {4}2 $/ })).toBeDefined()
+      expect(await ui.find({ type: 'Text', text: /^┃ {4}3 $/ })).toBeDefined()
       await ui.unmount()
     })
 
-    test(`challenges a focused test in a thread on it, on ${surface}`, async ($, on) => {
+    test(`opens a live thread on the previewed item, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review())
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'test:t1' })
-      await ui.press({ key: 'challenge' })
-      await ui.press({ key: 'composer:kind' })
-      await ui.input({ key: 'composer:text', text: 'Passes with any casing.' })
-
-      const { tests, threads } = saved(files)
-      expect(tests[0].verdict).toBe('challenged')
-      expect(threads[0]).toMatchObject({ anchor: { testId: 't1' }, kind: 'batched', messages: [{ text: 'Passes with any casing.' }] })
-      expect((await ui.find({ key: 'challenge' }))?.text).toBe('⚑ Challenged')
-      expect((await ui.find({ type: 'Text', text: /test: uppercases two/ }))?.text).toBeDefined()
-      await ui.unmount()
-    })
-
-    test(`opens a live thread on the selected lines, on ${surface}`, async ($, on) => {
-      const files = fakeRepo(on)
-      files.set(REVIEW_PATH, review())
-      const ui = await $.ui.mount({ ...PANE, surface })
-
-      await ui.press({ key: 'point:p1' })
-      await ui.press({ key: 'line:2' })
       await ui.press({ key: 'comment' })
+      expect(await ui.find({ type: 'Text', text: 'Comment on src/a.ts:2-2' })).toBeDefined()
       await ui.input({ key: 'composer:text', text: 'Why uppercase?' })
 
       const [opened] = saved(files).threads
       expect(opened).toMatchObject({ kind: 'live', status: 'open', anchor: { file: 'src/a.ts', range: { start: 2, end: 2 }, snippet: 'TWO' } })
       expect(opened.messages[0]).toMatchObject({ author: 'user', text: 'Why uppercase?' })
       expect(await ui.find({ key: 'composer:text' })).toBeUndefined()
+      expect((await ui.find({ key: `thread:${opened.id}` }))?.text).toBe('        ( ) Why uppercase?')
       await ui.unmount()
     })
 
-    test(`opens a batched thread when the composer is switched, on ${surface}`, async ($, on) => {
+    test(`opens a batched thread when the composer is switched, and closes it on cancel, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review())
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'point:p1' })
+      await ui.press({ key: 'comment' })
+      await ui.press({ key: 'composer:cancel' })
+      expect(await ui.find({ key: 'composer:text' })).toBeUndefined()
+
       await ui.press({ key: 'comment' })
       await ui.press({ key: 'composer:kind' })
       expect(await ui.find({ key: 'composer:apply-now' })).toBeUndefined()
@@ -228,15 +245,65 @@ describe('review pane', () => {
       await ui.unmount()
     })
 
-    test(`validates a proposal, on ${surface}`, async ($, on) => {
+    test(`challenges a test left to judge, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
-      files.set(REVIEW_PATH, review({ threads: [thread()] }))
+      files.set(REVIEW_PATH, review({ points: [point([code()], { reviewedItems: [0], reviewed: true })], tests: judged('none') }))
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'point:p1' })
-      expect((await ui.find({ type: 'Text', text: /Lowercase it\./ }))?.text).toBeDefined()
-      await ui.press({ key: 'thread:th1:validate' })
+      expect(await ui.find({ type: 'Code', text: /expect\(upper\("two"\)\)/ })).toBeDefined()
+      await ui.press({ key: 'comment' })
+      await ui.press({ key: 'composer:kind' })
+      await ui.input({ key: 'composer:text', text: 'Passes with any casing.' })
+
+      const { tests, threads } = saved(files)
+      expect(tests[0].verdict).toBe('challenged')
+      expect(threads[0]).toMatchObject({ anchor: { testId: 't1' }, kind: 'batched', messages: [{ text: 'Passes with any casing.' }] })
+      expect((await ui.find({ key: 'test:t1' }))?.text).toBe('[!] test: uppercases two')
+      await ui.unmount()
+    })
+
+    test(`shows a thread under its item, previews it and validates its proposal, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review({ points: [point([code()], { reviewedItems: [0], reviewed: true })], threads: [thread()] }))
+      const ui = await $.ui.mount({ ...PANE, surface })
+
+      expect((await ui.find({ key: 'thread:th1' }))?.text).toBe('        ( ) Why uppercase?')
+      await ui.press({ key: 'item:p1:0' })
+      expect(await ui.find({ type: 'Text', text: /^agent:$/ })).toBeDefined()
+      expect(await ui.find({ type: 'Markdown', text: 'Lowercase it.' })).toBeDefined()
+      expect((await ui.find({ type: 'Text', text: /^enter:/ }))?.text).toBe('enter: reply')
+
+      expect(await ui.find({ type: 'Text', text: /^Claude is/ })).toBeUndefined()
+
+      await ui.press({ key: 'validate' })
       expect(saved(files).threads[0].status).toBe('validated')
+      expect(await ui.find({ type: 'Text', text: 'Claude is applying the fix...' })).toBeDefined()
+      await ui.unmount()
+    })
+
+    test(`replies to a thread on Enter, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review({ threads: [thread({ status: 'open' })] }))
+      const ui = await $.ui.mount({ ...PANE, surface })
+
+      await ui.press({ key: 'thread:th1' })
+      await ui.input({ key: 'reply:text', text: 'Thanks' })
+
+      expect(saved(files).threads[0].messages.at(-1)).toMatchObject({ author: 'user', text: 'Thanks' })
+      expect(await ui.find({ key: 'reply:text' })).toBeUndefined()
+      await ui.unmount()
+    })
+
+    test(`resolves a thread, which then reads as resolved in the list, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review({ points: [point([code()], { reviewedItems: [0], reviewed: true })], threads: [thread({ status: 'open' })] }))
+      const ui = await $.ui.mount({ ...PANE, surface })
+
+      await ui.press({ key: 'item:p1:0' })
+      await ui.press({ key: 'solve' })
+
+      expect(saved(files).threads[0].status).toBe('solved')
+      expect((await ui.find({ key: 'thread:th1' }))?.text).toBe('        (x) Why uppercase?')
       await ui.unmount()
     })
 
@@ -246,34 +313,39 @@ describe('review pane', () => {
       files.set(REVIEW_PATH, review({ threads: [draft] }))
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      expect((await ui.find({ key: 'submit-batch' }))?.text).toBe('Submit batch (1)')
+      expect((await ui.find({ key: 'submit-batch' }))?.text).toBe('submit batch (1)')
       await ui.press({ key: 'submit-batch' })
       expect(saved(files).batches[0].threadIds).toEqual(['th1'])
       expect(saved(files).threads[0].status).toBe('open')
       await ui.unmount()
     })
 
-    test(`folds a solved thread into one read-only line, on ${surface}`, async ($, on) => {
+    test(`draws Markdown block by block, a block too tall for the pane as plain text, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
-      files.set(REVIEW_PATH, review({ threads: [thread({ status: 'solved' })] }))
+      const tall = Array.from({ length: 80 }, (_, index) => `- point ${index + 1}`).join('\n')
+      const markdown = `## Why\n\nCallers expect **capitals**.\n\n${tall}`
+      files.set(REVIEW_PATH, review({ points: [point([{ kind: 'text', title: 'Why', markdown }])] }))
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'point:p1' })
-      expect(await ui.find({ type: 'Text', text: '✓ Resolved · src/a.ts:2-2 · Why uppercase?' })).toBeDefined()
-      expect(await ui.find({ type: 'Text', text: /Lowercase it\./ })).toBeUndefined()
-      expect(await ui.find({ key: 'thread:th1:reply' })).toBeUndefined()
-      expect(await ui.find({ key: 'thread:th1:solve' })).toBeUndefined()
+      expect((await ui.findAll({ type: 'Markdown' })).map(found => found.text)).toEqual(['## Why', 'Callers expect **capitals**.'])
+      expect(await ui.find({ type: 'Text', text: /^- point 1$/ })).toBeDefined()
       await ui.unmount()
     })
 
-    test(`shows an unchanged related test from the file at HEAD, on ${surface}`, async ($, on) => {
+    test(`scrolls a preview taller than the pane, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
-      files.set(REVIEW_PATH, review())
+      const markdown = Array.from({ length: 300 }, (_, index) => `l${index + 1}`).join('\n\n')
+      files.set(REVIEW_PATH, review({ points: [point([{ kind: 'text', title: 'Why', markdown }])] }))
       const ui = await $.ui.mount({ ...PANE, surface })
 
-      await ui.press({ key: 'test:t1' })
+      expect(await ui.find({ type: 'Markdown', text: /^l1$/ })).toBeDefined()
+      expect(await ui.find({ type: 'Markdown', text: /^l300$/ })).toBeUndefined()
 
-      expect(await ui.find({ key: 'line:2' })).toBeDefined()
+      await ui.press({ key: 'preview-down' })
+      expect(await ui.find({ type: 'Markdown', text: /^l1$/ })).toBeUndefined()
+
+      await ui.press({ key: 'preview-up' })
+      expect(await ui.find({ type: 'Markdown', text: /^l1$/ })).toBeDefined()
       await ui.unmount()
     })
   }
