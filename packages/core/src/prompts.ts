@@ -26,6 +26,7 @@ export const reviewInstructions = [
   '     the lines it lights inside that code item, and node and edge ids of its own SVG (an id on each node and edge).',
   '   Every item: a title of a few words (the reader scans titles first). Notes: one or two short sentences (25 words max).',
   '   Order items by the flow: caller before callee, data before use.',
+  '   Place a walkthrough where its flow helps read the items after it. Never last, as a recap of what the reader already checked.',
   '   Call set_review_points with all of them.',
   '4. List the tests: tests changed by the branch, plus existing tests covering changed code.',
   '   Title as written in the test. Summary: 10 words max, only when it adds to the title.',
