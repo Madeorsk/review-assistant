@@ -1,6 +1,13 @@
 <div align="center">
 
-# Review Assistant
+<picture>
+  <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="brand/lockup-on-dark.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="brand/lockup.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/lockup-animated-on-dark.svg">
+  <img alt="Review Assistant" src="brand/lockup-animated.svg" width="440">
+</picture>
+
+<br><br>
 
 **Review AI-written branches in Claude Code, and understand every change.**
 
@@ -12,6 +19,11 @@ answers your questions, and fixes what you ask for.
 ---
 
 ## Why
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/code-eye-white.svg">
+  <img align="right" alt="" src="brand/code-eye-black.svg" width="56">
+</picture>
 
 Reading a big diff written by an agent is tiring. You approve things you only half understand.
 
@@ -77,6 +89,11 @@ Work as usual. When the branch is ready for review, stay in the same session: Cl
 /code-review-start
 ```
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/loader-scan-blink-white.svg">
+  <img align="right" alt="" src="brand/loader-scan-blink-black.svg" width="56">
+</picture>
+
 Claude reads the diff against the base branch and builds the review: ranked points, tests, and the files not worth reviewing. Give another base when needed: `/code-review-start origin/develop`.
 
 The review pane opens above the prompt.
@@ -105,6 +122,11 @@ Press **Esc** to give the keyboard back to the prompt. The pane shrinks to five 
 /code-review-web
 ```
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/loader-scan-white.svg">
+  <img align="right" alt="" src="brand/loader-scan-black.svg" width="56">
+</picture>
+
 It starts a small local server and links the review from the pane. The web view shows everything at once: code with its full context, diagrams, walkthroughs you play with **←** and **→**, and go-to-definition in the code when a language server is set up.
 
 | Key | Does |
@@ -118,6 +140,11 @@ It starts a small local server and links the review from the pane. The web view 
 Select lines in any code view to comment on exactly those lines.
 
 ### 5. Talk with Claude
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/loader-blink-white.svg">
+  <img align="right" alt="" src="brand/loader-blink-black.svg" width="56">
+</picture>
 
 Each comment opens a thread. Pick how Claude handles it:
 
@@ -161,6 +188,11 @@ pnpm --filter @review-assistant/mod test    # plugin tests, after a build
 ---
 
 <div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/code-eye-on-dark.svg">
+  <img alt="" src="brand/code-eye.svg" width="40">
+</picture>
 
 Made with Claude, reviewed with Claude.
 
