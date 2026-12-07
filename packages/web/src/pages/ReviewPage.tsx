@@ -1,11 +1,11 @@
 import { hasVisuals, isChunkReviewed, progress, rankedPoints, type Review, type ReviewFocus } from '@review-assistant/core'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { api, useReview, useWorkspace } from '../api.ts'
 import { CodeSettings } from '../components/CodeSettings.tsx'
 import { FileCard, PeekCard } from '../components/FileCard.tsx'
-import { ReviewPoint } from '../components/ReviewPoint.tsx'
+import { ReviewPoint, type PointItem } from '../components/ReviewPoint.tsx'
 import { TestList } from '../components/TestList.tsx'
 import { useNavigation } from '../components/useNavigation.ts'
 
@@ -143,6 +143,19 @@ export const ReviewPage = () => {
     const test = review.tests.find(candidate => candidate.verdict === 'none') ?? review.tests[0]
     if (test) setFocus({ kind: 'test', id: test.id })
   }
+
+  const latest = useRef({ act, check, checkItem, review: state.status === 'ready' ? state.review : undefined })
+  latest.current = { act, check, checkItem, review: state.status === 'ready' ? state.review : undefined }
+  const stableAct = useCallback((action: () => Promise<unknown>) => latest.current.act(action), [])
+  const focusPoint = useCallback((pointId: string) => setFocus({ kind: 'point', id: pointId }), [])
+  const checkPoint = useCallback((pointId: string, checked: boolean) => {
+    const { review } = latest.current
+    if (review) latest.current.check(review, pointId, checked)
+  }, [])
+  const checkPointItem = useCallback((pointId: string, item: PointItem, checked: boolean) => {
+    const { review } = latest.current
+    if (review) latest.current.checkItem(review, { kind: 'point', id: pointId, ...item }, checked)
+  }, [])
 
   const keys = useRef<(event: KeyboardEvent) => void>(undefined)
   keys.current = event => {
@@ -328,9 +341,9 @@ export const ReviewPage = () => {
                     <ReviewPoint
                       point={point}
                       focused={focusedPoint?.id === point.id}
-                      onFocus={() => setFocus({ kind: 'point', id: point.id })}
-                      onCheck={checked => check(review, point.id, checked)}
-                      onCheckItem={(item, checked) => checkItem(review, { kind: 'point', id: point.id, ...item }, checked)}
+                      onFocus={focusPoint}
+                      onCheck={checkPoint}
+                      onCheckItem={checkPointItem}
                       focusedChunk={focusedPoint?.id === point.id ? focus?.chunk : undefined}
                       focusedVisuals={focusedPoint?.id === point.id && !!focus?.visuals}
                       commentSignal={focusedPoint?.id === point.id ? focusSignal : undefined}
@@ -338,7 +351,7 @@ export const ReviewPage = () => {
                       files={files}
                       navigation={navigation}
                       openInEditor={!!workspace?.openInEditor}
-                      act={act}
+                      act={stableAct}
                     />
                     {focusedPoint?.id === point.id ? peekCards : null}
                   </div>

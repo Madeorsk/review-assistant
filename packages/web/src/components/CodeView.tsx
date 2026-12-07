@@ -2,7 +2,7 @@ import type { DiffHunk, LineRange } from '@review-assistant/core'
 import { javascript } from '@codemirror/lang-javascript'
 import { Compartment, EditorState, type Extension, type StateEffect } from '@codemirror/state'
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, lineNumbers } from '@codemirror/view'
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '@/lib/utils'
 import { blockSlots, codeViewTheme, gitDiff, hiddenAround, hiddenLines, popoverSlot, selectedLines, setBlocks, setHighlight, setPopover, stepHighlight } from './code-extensions.ts'
@@ -42,6 +42,24 @@ const NO_BLOCKS: readonly CodeBlock[] = []
 
 const SCRIPT = /\.(m|c)?(j|t)sx?$/
 
+/** Line height of the code, in code sizes; sizes the placeholder of an editor not created yet. */
+const LINE_HEIGHT = 1.6
+
+/** How far from the screen an editor gets created; further away, it is dropped for a placeholder of its height. */
+const NEAR_MARGIN = '1500px 0px'
+
+/** Whether `element` is within about two screens of the viewport. Always true where the browser cannot tell. */
+const useNearViewport = (element: RefObject<HTMLElement | null>) => {
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined' || !element.current) return
+    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: NEAR_MARGIN })
+    observer.observe(element.current)
+    return () => observer.disconnect()
+  }, [])
+  return near
+}
+
 const languageFor = (path: string) => {
   const match = SCRIPT.exec(path)
   return match ? javascript({ typescript: match[2] === 't', jsx: path.endsWith('x') }) : []
@@ -73,17 +91,28 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
   const onPopoverClose = useRef(popover?.onClose)
   onPopoverClose.current = popover?.onClose
 
+  const outer = useRef<HTMLDivElement>(null)
+  const near = useNearViewport(outer)
+  const lastHeight = useRef<number>(undefined)
+  const viewRef = useRef<EditorView>(undefined)
+  viewRef.current = view
+  const [blockSizes] = useState(() => (typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => viewRef.current?.requestMeasure())))
+
   const container = (key: string) => {
     let element = containers.get(key)
     if (!element) {
       element = document.createElement('div')
       element.className = 'cm-block-slot'
+      blockSizes?.observe(element)
       containers.set(key, element)
     }
     return element
   }
 
+  useEffect(() => () => blockSizes?.disconnect(), [])
+
   useEffect(() => {
+    if (!near) return
     const state = EditorState.create({
       doc: text,
       extensions: [
@@ -128,13 +157,18 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
     setView(created)
     onViewRef.current?.(created)
     return () => {
+      lastHeight.current = created.dom.offsetHeight || lastHeight.current
       window.removeEventListener('mouseup', endDrag)
       popoverBox.removeEventListener('keydown', closeOnEscape)
       onViewRef.current?.(undefined)
       created.destroy()
       setView(undefined)
     }
-  }, [path, text, hunksKey, range?.start, range?.end, extensions])
+  }, [near, path, text, hunksKey, range?.start, range?.end, extensions])
+
+  useEffect(() => {
+    view?.requestMeasure()
+  }, [view, settings.size])
 
   useEffect(() => {
     view?.dispatch({ effects: themeSlot.reconfigure(CODE_THEMES[settings.theme]) })
@@ -172,12 +206,16 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
     view.dispatch({ selection: { anchor: doc.line(selection.start).from, head: doc.line(selection.end).to }, scrollIntoView: true })
   }, [view, selection?.start, selection?.end])
 
-  useLayoutEffect(() => {
-    view?.requestMeasure()
-  })
+  const lineCount = text.split('\n').length
+  const shownLines = range ? Math.max(1, Math.min(range.end, lineCount) - range.start + 1) + 2 : lineCount
+  const placeholderHeight = lastHeight.current ?? Math.round(shownLines * settings.size * LINE_HEIGHT)
 
   return (
-    <div className={cn('overflow-hidden rounded-lg border [&_.cm-editor]:max-h-[inherit] [&_.cm-scroller]:overflow-auto', className)} style={{ '--code-size': `${settings.size}px` } as CSSProperties}>
+    <div
+      ref={outer}
+      className={cn('overflow-hidden rounded-lg border [&_.cm-editor]:max-h-[inherit] [&_.cm-scroller]:overflow-auto', className)}
+      style={{ '--code-size': `${settings.size}px`, minHeight: view ? undefined : `${placeholderHeight}px` } as CSSProperties}
+    >
       <div ref={host} aria-label={`Code of ${path}`} role="region" />
       {view ? blocks.map(block => createPortal(block.node, container(block.key), block.key)) : null}
       {view && popover ? createPortal(popover.node, popoverBox) : null}

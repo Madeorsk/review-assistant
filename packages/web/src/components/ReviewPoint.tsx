@@ -1,5 +1,5 @@
 import { isChunkReviewed, isUnchangedChunk, type Chunk, type DiffFile, type LineRange, type Review, type ReviewPoint as Point } from '@review-assistant/core'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { scrollIntoViewSteady } from '@/lib/scroll'
 import { cn } from '@/lib/utils'
 import { api, useFileText } from '../api.ts'
@@ -103,7 +103,7 @@ const ChunkCard = ({
  * Each new `commentSignal` opens a comment on the whole focused chunk, the first by default.
  * With a diagram or walkthrough steps, they sit in a sticky column beside the chunks; Left and Right step while focused, outside code.
  */
-export const ReviewPoint = ({
+export const ReviewPoint = memo(function ReviewPoint({
   point,
   focused = true,
   onFocus,
@@ -116,13 +116,13 @@ export const ReviewPoint = ({
 }: Shared & {
   point: Point
   focused?: boolean
-  onFocus?: () => void
-  onCheck?: (checked: boolean) => void
-  onCheckItem?: (item: PointItem, checked: boolean) => void
+  onFocus?: (pointId: string) => void
+  onCheck?: (pointId: string, checked: boolean) => void
+  onCheckItem?: (pointId: string, item: PointItem, checked: boolean) => void
   focusedChunk?: number
   focusedVisuals?: boolean
   commentSignal?: number
-}) => {
+}) {
   const article = useRef<HTMLElement>(null)
   const visualsBox = useRef<HTMLElement>(null)
   const [step, setStep] = useState<number | null>(null)
@@ -132,7 +132,7 @@ export const ReviewPoint = ({
   const headerFocused = focused && focusedChunk === undefined && !focusedVisuals
 
   const checkItem = (item: PointItem, checked: boolean) =>
-    onCheckItem ? onCheckItem(item, checked) : shared.act(() => api.setReviewed(point.id, checked, item))
+    onCheckItem ? onCheckItem(point.id, item, checked) : shared.act(() => api.setReviewed(point.id, checked, item))
 
   useEffect(() => {
     if (!focused || !steps.length) return
@@ -162,7 +162,7 @@ export const ReviewPoint = ({
       ref={article}
       aria-label={point.title}
       aria-current={focused || undefined}
-      onMouseDown={() => !focused && onFocus?.()}
+      onMouseDown={() => !focused && onFocus?.(point.id)}
       className={cn(
         'grid scroll-mt-6 gap-4 border-l-4 pl-5 transition-opacity duration-200',
         focused ? 'border-primary opacity-100' : 'cursor-pointer border-transparent opacity-35 hover:opacity-70',
@@ -172,7 +172,7 @@ export const ReviewPoint = ({
         <div className="flex items-center gap-3">
           <h2 className={cn('font-semibold tracking-tight', focused ? 'text-xl' : 'text-lg')}>{`#${point.rank} ${point.title}`}</h2>
           <span className="ml-auto">
-            <Check label="Reviewed" checked={point.reviewed} onChange={checked => (onCheck ? onCheck(checked) : shared.act(() => api.setReviewed(point.id, checked)))} />
+            <Check label="Reviewed" checked={point.reviewed} onChange={checked => (onCheck ? onCheck(point.id, checked) : shared.act(() => api.setReviewed(point.id, checked)))} />
           </span>
         </div>
         <p className="max-w-[70ch] text-sm text-muted-foreground">{point.explanation}</p>
@@ -212,4 +212,4 @@ export const ReviewPoint = ({
       </div>
     </article>
   )
-}
+})
