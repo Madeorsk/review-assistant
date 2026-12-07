@@ -39,7 +39,13 @@ const TestCode = ({ test, review, files, navigation, act }: Shared & { test: Tes
   )
 }
 
-const TestRow = ({ test, focused, challengeSignal, ...shared }: Shared & { test: TestEntry; focused: boolean; challengeSignal?: number }) => {
+const TestRow = ({
+  test,
+  focused,
+  challengeSignal,
+  revealSignal,
+  ...shared
+}: Shared & { test: TestEntry; focused: boolean; challengeSignal?: number; revealSignal?: number }) => {
   const { review, act } = shared
   const [isChallenging, setIsChallenging] = useState(false)
   const [showCode, setShowCode] = useState(false)
@@ -49,7 +55,7 @@ const TestRow = ({ test, focused, challengeSignal, ...shared }: Shared & { test:
 
   useEffect(() => {
     if (focused && row.current) return scrollIntoViewSteady(row.current, 'center')
-  }, [focused])
+  }, [focused, revealSignal])
 
   useEffect(() => {
     if (challengeSignal) setIsChallenging(true)
@@ -128,15 +134,27 @@ const TestRow = ({ test, focused, challengeSignal, ...shared }: Shared & { test:
 
 /**
  * The tests of the review: title, detail when present and file, an OK toggle and a Challenge opening a composer
- * whose thread then shows under the test. `focusedTest` scrolls to that test, and each new `challengeSignal` opens its challenge.
+ * whose thread then shows under the test. `focusedTest` scrolls to that test, again on each new `revealSignal`, and each new `challengeSignal` opens its challenge.
  * Each test's code shows on demand.
  */
-export const TestList = ({ focusedTest, challengeSignal, ...shared }: Shared & { focusedTest?: string; challengeSignal?: number }) => (
+export const TestList = ({
+  focusedTest,
+  challengeSignal,
+  revealSignal,
+  ...shared
+}: Shared & { focusedTest?: string; challengeSignal?: number; revealSignal?: number }) => (
   <section aria-label="Tests" className="grid gap-3">
     <h2 className="text-lg font-semibold tracking-tight">Tests</h2>
     <ul className="grid gap-2">
       {shared.review.tests.map(test => (
-        <TestRow key={test.id} test={test} focused={focusedTest === test.id} challengeSignal={focusedTest === test.id ? challengeSignal : undefined} {...shared} />
+        <TestRow
+          key={test.id}
+          test={test}
+          focused={focusedTest === test.id}
+          challengeSignal={focusedTest === test.id ? challengeSignal : undefined}
+          revealSignal={revealSignal}
+          {...shared}
+        />
       ))}
     </ul>
   </section>

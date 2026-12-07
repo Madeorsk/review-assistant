@@ -29,8 +29,19 @@ const POINTER_FOCUS_MS = 500
 
 let pressedAt = -Infinity
 
-/** Scrolls `element` into view unless the focus came from a press, the pressed element being in view already. */
-const scrollToFocused = (element: HTMLElement) => (performance.now() - pressedAt < POINTER_FOCUS_MS ? undefined : scrollIntoViewSteady(element))
+/**
+ * Scrolls `ref`'s element into view as it gets focused, unless a press made the focus, the pressed element being in view already.
+ * Each new `revealSignal` scrolls it again while focused, a press or not.
+ */
+const useScrollWhenFocused = (ref: RefObject<HTMLElement | null>, focused: boolean, revealSignal: number | undefined) => {
+  const lastReveal = useRef(revealSignal)
+  useEffect(() => {
+    const revealed = revealSignal !== lastReveal.current
+    lastReveal.current = revealSignal
+    if (!focused || !ref.current) return
+    if (revealed || performance.now() - pressedAt >= POINTER_FOCUS_MS) return scrollIntoViewSteady(ref.current)
+  }, [focused, revealSignal])
+}
 
 type CardProps = {
   item: Item
@@ -44,17 +55,16 @@ type CardProps = {
   /** Buttons beside the check. */
   actions?: ReactNode
   cardRef?: RefObject<HTMLElement | null>
+  /** Each new value scrolls a focused card into view again. */
+  revealSignal?: number
   children: ReactNode
 }
 
 /** The frame every item shares: its number, title, kind, check and note, focused with an outline and scrolled to. */
-const ItemCard = ({ item, index, total, focused, reviewed, onCheck, subtitle, actions, cardRef, children }: CardProps) => {
+const ItemCard = ({ item, index, total, focused, reviewed, onCheck, subtitle, actions, cardRef, revealSignal, children }: CardProps) => {
   const ownRef = useRef<HTMLElement>(null)
   const ref = cardRef ?? ownRef
-
-  useEffect(() => {
-    if (focused && ref.current) return scrollToFocused(ref.current)
-  }, [focused])
+  useScrollWhenFocused(ref, focused, revealSignal)
 
   return (
     <section
@@ -159,6 +169,7 @@ const CodeItemCard = ({
  * Not `focused`, it fades. A press on an item focuses that item, elsewhere the point. Focused, the header stands out, or the `focusedItem` card,
  * each scrolled into view unless focused by a press.
  * Each new `commentSignal` opens a comment on the focused code item, the first code item by default.
+ * Each new `revealSignal` scrolls the focused header or card into view again.
  * While focused, Left and Right step the focused walkthrough, or the point's first one, outside code.
  */
 export const ReviewPoint = memo(function ReviewPoint({
@@ -169,6 +180,7 @@ export const ReviewPoint = memo(function ReviewPoint({
   onCheckItem,
   focusedItem,
   commentSignal,
+  revealSignal,
   ...shared
 }: Shared & {
   point: Point
@@ -178,6 +190,7 @@ export const ReviewPoint = memo(function ReviewPoint({
   onCheckItem?: (pointId: string, item: number, checked: boolean) => void
   focusedItem?: number
   commentSignal?: number
+  revealSignal?: number
 }) {
   const article = useRef<HTMLElement>(null)
   const [walk, setWalk] = useState<{ item: number; step: number | null }>()
@@ -207,9 +220,7 @@ export const ReviewPoint = memo(function ReviewPoint({
     return () => window.removeEventListener('keydown', onKey)
   }, [focused, stepped, items, walk])
 
-  useEffect(() => {
-    if (headerFocused && onFocus && article.current) return scrollToFocused(article.current)
-  }, [headerFocused])
+  useScrollWhenFocused(article, headerFocused && !!onFocus, revealSignal)
 
   return (
     <article
@@ -253,6 +264,7 @@ export const ReviewPoint = memo(function ReviewPoint({
             index,
             total: items.length,
             focused: focused && focusedItem === index,
+            revealSignal,
             reviewed: isItemReviewed(point, index),
             onCheck: (checked: boolean) => checkItem(index, checked),
           }

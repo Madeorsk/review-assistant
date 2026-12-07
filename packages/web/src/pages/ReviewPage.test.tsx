@@ -109,6 +109,19 @@ describe('ReviewPage', () => {
     expect(posts()).toEqual([{ method: 'POST', path: '/api/reviewed', body: { id: 'p1', reviewed: true } }])
   })
 
+  it('scrolls to the picked point again when its entry is pressed while already focused', async () => {
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView')
+    render(<ReviewPage />)
+    const entry = await screen.findByRole('button', { name: '#1 Changes b' })
+    await userEvent.click(entry)
+    await waitFor(() => expect(scrolled.mock.contexts).toContain(point('Changes b')))
+
+    scrolled.mockClear()
+    await userEvent.click(entry)
+
+    await waitFor(() => expect(scrolled.mock.contexts).toContain(point('Changes b')))
+  })
+
   it('opens a thread on the selected lines with their snippet', async () => {
     render(<ReviewPage />)
     await userEvent.click(await screen.findByRole('button', { name: '#1 Changes b' }))

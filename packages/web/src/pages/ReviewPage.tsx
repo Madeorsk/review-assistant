@@ -107,6 +107,8 @@ const Progress = ({ label, done, total }: { label: string; done: number; total: 
 export const ReviewPage = () => {
   const { state, reload } = useReview()
   const [focus, setFocus] = useState<ReviewFocus | null>(null)
+  /** Bumped by each press in the sidebar, so a press on the entry already focused scrolls to it again. */
+  const [revealSignal, setRevealSignal] = useState(0)
   const [showNonCritical, setShowNonCritical] = useState(false)
   const [error, setError] = useState<string>()
   const [signal, setSignal] = useState<{ focus: ReviewFocus; count: number }>()
@@ -239,7 +241,10 @@ export const ReviewPage = () => {
           isActive && 'bg-muted font-medium before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-primary hover:bg-muted',
           className,
         )}
-        onClick={onClick}
+        onClick={() => {
+          onClick()
+          setRevealSignal(count => count + 1)
+        }}
       >
         {label}
       </button>
@@ -362,7 +367,7 @@ export const ReviewPage = () => {
         <main className="flex-1 overflow-y-auto px-6 py-10 md:px-12">
           <div className="mx-auto grid max-w-6xl gap-8">
             {focus?.kind === 'test' ? (
-              <TestList focusedTest={focus.id} challengeSignal={focusSignal} onJudge={test => judge(review, test)} review={review} files={files} navigation={navigation} act={act} />
+              <TestList focusedTest={focus.id} challengeSignal={focusSignal} revealSignal={revealSignal} onJudge={test => judge(review, test)} review={review} files={files} navigation={navigation} act={act} />
             ) : focus?.kind === 'file' ? (
               <FileCard review={review} file={focus.id} files={files} navigation={navigation} openInEditor={!!workspace?.openInEditor} act={act} />
             ) : (
@@ -379,6 +384,7 @@ export const ReviewPage = () => {
                       onCheckItem={checkPointItem}
                       focusedItem={focusedPoint?.id === point.id ? focus?.item : undefined}
                       commentSignal={focusedPoint?.id === point.id ? focusSignal : undefined}
+                      revealSignal={revealSignal}
                       review={review}
                       files={files}
                       navigation={navigation}
