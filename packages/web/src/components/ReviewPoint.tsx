@@ -117,7 +117,7 @@ const ChunkCard = ({
  * A review point: title, explanation, reviewed check, then each chunk as code limited to its lines,
  * where lines can be selected to comment and threads show under their lines.
  * Each chunk, and the diagram with its walkthrough, has its own check, through `onCheckItem` when given; a checked chunk collapses to its title row.
- * The point's check (through `onCheck` when given) checks every item; the point is reviewed once all are, and collapses to its title row.
+ * The point's check (through `onCheck` when given) checks every item; the point is reviewed once all are.
  * Not `focused`, it fades; a press focuses it. Focused, the header stands out, or `focusedChunk`'s card, or the visuals with `focusedVisuals`, each scrolled into view.
  * Each new `commentSignal` opens a comment on the whole focused chunk, the first by default.
  * With a diagram or walkthrough steps, they sit in a sticky column beside the chunks; Left and Right step while focused, outside code.
@@ -144,9 +144,7 @@ export const ReviewPoint = ({
 }) => {
   const article = useRef<HTMLElement>(null)
   const visualsBox = useRef<HTMLElement>(null)
-  const [isOpened, setIsOpened] = useState(false)
   const [step, setStep] = useState<number | null>(null)
-  const collapsed = point.reviewed && !isOpened
   const steps = point.steps ?? []
   const active = step === null ? undefined : steps[step]
   const hasVisuals = !!point.diagram || steps.length > 0
@@ -156,7 +154,7 @@ export const ReviewPoint = ({
     onCheckItem ? onCheckItem(item, checked) : shared.act(() => api.setReviewed(point.id, checked, item))
 
   useEffect(() => {
-    if (!focused || collapsed || !steps.length) return
+    if (!focused || !steps.length) return
     const onKey = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return
       const target = event.target
@@ -168,11 +166,7 @@ export const ReviewPoint = ({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [focused, collapsed, steps.length])
-
-  useEffect(() => {
-    if (!point.reviewed) setIsOpened(false)
-  }, [point.reviewed])
+  }, [focused, steps.length])
 
   useEffect(() => {
     if (headerFocused && onFocus) article.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
@@ -195,49 +189,46 @@ export const ReviewPoint = ({
     >
       <header className={cn('grid gap-1.5 rounded-lg', headerFocused && cn('bg-muted/40 p-2', FOCUS_RING))}>
         <div className="flex items-center gap-3">
-          {point.reviewed ? <Disclosure collapsed={collapsed} label="point" onToggle={() => setIsOpened(opened => !opened)} /> : null}
-          <h2 className={cn('font-semibold tracking-tight', focused ? 'text-xl' : 'text-lg', collapsed && 'text-muted-foreground')}>{`#${point.rank} ${point.title}`}</h2>
+          <h2 className={cn('font-semibold tracking-tight', focused ? 'text-xl' : 'text-lg')}>{`#${point.rank} ${point.title}`}</h2>
           <span className="ml-auto">
             <Check label="Reviewed" checked={point.reviewed} onChange={checked => (onCheck ? onCheck(checked) : shared.act(() => api.setReviewed(point.id, checked)))} />
           </span>
         </div>
-        {collapsed ? null : <p className="max-w-[70ch] text-sm text-muted-foreground">{point.explanation}</p>}
+        <p className="max-w-[70ch] text-sm text-muted-foreground">{point.explanation}</p>
       </header>
-      {collapsed ? null : (
-        <div className={cn('grid gap-4', hasVisuals && 'xl:grid-cols-[minmax(0,1fr)_minmax(20rem,28rem)] xl:items-start')}>
-          {hasVisuals ? (
-            <aside
-              ref={visualsBox}
-              aria-label="Diagram and walkthrough"
-              aria-current={(focused && focusedVisuals) || undefined}
-              className={cn('grid scroll-mt-6 gap-3 rounded-xl xl:sticky xl:top-4 xl:order-last', focused && focusedVisuals && FOCUS_RING)}
-            >
-              <div className="flex items-center justify-between px-1 text-sm">
-                <span className="font-medium">Diagram and walkthrough</span>
-                <Check label="Diagram reviewed" checked={!!point.visualsReviewed} onChange={checked => checkItem({ visuals: true }, checked)} />
-              </div>
-              {point.diagram ? <Diagram svg={point.diagram} nodes={active?.nodes} edges={active?.edges} /> : null}
-              {steps.length ? <Walkthrough steps={steps} step={step} onStep={setStep} /> : null}
-            </aside>
-          ) : null}
-          <div className="grid min-w-0 gap-4">
-            {point.chunks.map((chunk, index) => (
-              <ChunkCard
-                key={`${index}:${chunk.file}:${chunk.range.start}`}
-                chunk={chunk}
-                step={index + 1}
-                total={point.chunks.length}
-                focused={focused && focusedChunk === index}
-                reviewed={isChunkReviewed(point, index)}
-                onCheck={checked => checkItem({ chunk: index }, checked)}
-                commentSignal={index === (focusedChunk ?? 0) ? commentSignal : undefined}
-                highlight={active?.chunk === index ? active.lines : undefined}
-                {...shared}
-              />
-            ))}
-          </div>
+      <div className={cn('grid gap-4', hasVisuals && 'xl:grid-cols-[minmax(0,1fr)_minmax(20rem,28rem)] xl:items-start')}>
+        {hasVisuals ? (
+          <aside
+            ref={visualsBox}
+            aria-label="Diagram and walkthrough"
+            aria-current={(focused && focusedVisuals) || undefined}
+            className={cn('grid scroll-mt-6 gap-3 rounded-xl xl:sticky xl:top-4 xl:order-last', focused && focusedVisuals && FOCUS_RING)}
+          >
+            <div className="flex items-center justify-between px-1 text-sm">
+              <span className="font-medium">Diagram and walkthrough</span>
+              <Check label="Diagram reviewed" checked={!!point.visualsReviewed} onChange={checked => checkItem({ visuals: true }, checked)} />
+            </div>
+            {point.diagram ? <Diagram svg={point.diagram} nodes={active?.nodes} edges={active?.edges} /> : null}
+            {steps.length ? <Walkthrough steps={steps} step={step} onStep={setStep} /> : null}
+          </aside>
+        ) : null}
+        <div className="grid min-w-0 gap-4">
+          {point.chunks.map((chunk, index) => (
+            <ChunkCard
+              key={`${index}:${chunk.file}:${chunk.range.start}`}
+              chunk={chunk}
+              step={index + 1}
+              total={point.chunks.length}
+              focused={focused && focusedChunk === index}
+              reviewed={isChunkReviewed(point, index)}
+              onCheck={checked => checkItem({ chunk: index }, checked)}
+              commentSignal={index === (focusedChunk ?? 0) ? commentSignal : undefined}
+              highlight={active?.chunk === index ? active.lines : undefined}
+              {...shared}
+            />
+          ))}
         </div>
-      )}
+      </div>
     </article>
   )
 }

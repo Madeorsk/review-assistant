@@ -20,16 +20,12 @@ const SHORTCUTS = [
   ['h', 'challenge'],
 ] as const
 
-/** Every focusable item of the points in reading order: each point's header, then, unless it is reviewed, its chunks and its visuals. */
+/** Every focusable item of the points in reading order: each point's header, then its chunks and its visuals. */
 export const pointItems = (review: Review): ReviewFocus[] =>
   rankedPoints(review).flatMap(point => [
     { kind: 'point' as const, id: point.id },
-    ...(point.reviewed
-      ? []
-      : [
-          ...point.chunks.map((_, chunk) => ({ kind: 'point' as const, id: point.id, chunk })),
-          ...(hasVisuals(point) ? [{ kind: 'point' as const, id: point.id, visuals: true }] : []),
-        ]),
+    ...point.chunks.map((_, chunk) => ({ kind: 'point' as const, id: point.id, chunk })),
+    ...(hasVisuals(point) ? [{ kind: 'point' as const, id: point.id, visuals: true }] : []),
   ])
 
 const sameItem = (a: ReviewFocus | null, b: ReviewFocus) => a?.kind === b.kind && a.id === b.id && a.chunk === b.chunk && !!a.visuals === !!b.visuals

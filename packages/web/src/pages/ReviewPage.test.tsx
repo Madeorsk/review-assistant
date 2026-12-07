@@ -93,15 +93,14 @@ describe('ReviewPage', () => {
     expect(within(nav).getByText('README.md')).toBeInTheDocument()
   })
 
-  it('stacks every point, the picked one focused, reviewed ones collapsed', async () => {
+  it('stacks every point open, reviewed ones too, the picked one focused', async () => {
     render(<ReviewPage />)
     await userEvent.click(await screen.findByRole('button', { name: /#1 Changes b/ }))
     expect(point('Changes b')).toHaveAttribute('aria-current', 'true')
     expect(point('Exports both')).not.toHaveAttribute('aria-current')
     const card = await chunk()
     await waitFor(() => expect(codeLines(card)).toEqual(['const b = 3']))
-    expect(within(point('Exports both')).queryByRole('region', { name: /^Chunk/ })).not.toBeInTheDocument()
-    expect(within(point('Exports both')).getByRole('button', { name: 'Show point' })).toBeInTheDocument()
+    expect(within(point('Exports both')).getByRole('region', { name: /^Chunk 1 of 1/ })).toBeInTheDocument()
 
     await userEvent.click(within(point('Changes b')).getByRole('checkbox', { name: 'Reviewed' }))
 
@@ -217,7 +216,7 @@ describe('ReviewPage', () => {
       return [article?.getAttribute('aria-label'), item?.getAttribute('aria-label')?.split(':')[0] ?? 'header']
     }
 
-    it('steps through point headers and their chunks with j and k, wrapping around, a reviewed point only by its header', async () => {
+    it('steps through point headers and their chunks with j and k, reviewed points included, wrapping around', async () => {
       render(<ReviewPage />)
       await screen.findByText('points 1/2 · tests 0/1')
       expect(focusedItem()).toEqual([undefined, 'header'])
@@ -228,9 +227,11 @@ describe('ReviewPage', () => {
       await userEvent.keyboard('j')
       expect(focusedItem()).toEqual(['Exports both', 'header'])
       await userEvent.keyboard('j')
+      expect(focusedItem()).toEqual(['Exports both', 'Chunk 1 of 1'])
+      await userEvent.keyboard('j')
       expect(focusedItem()).toEqual(['Changes b', 'header'])
       await userEvent.keyboard('k')
-      expect(focusedItem()).toEqual(['Exports both', 'header'])
+      expect(focusedItem()).toEqual(['Exports both', 'Chunk 1 of 1'])
     })
 
     it('steps through items with the Down and Up arrows', async () => {
@@ -326,7 +327,6 @@ describe('ReviewPage', () => {
       await userEvent.keyboard('c')
       await within(card).findByLabelText('Comment')
       await userEvent.click(screen.getByRole('button', { name: /#2 Exports both/ }))
-      await userEvent.click(within(point('Exports both')).getByRole('button', { name: 'Show point' }))
       const next = within(point('Exports both')).getByRole('region', { name: /^Chunk 1 of 1/ })
       await waitFor(() => expect(codeLines(next)).toEqual(['export { a, b }']))
       expect(within(point('Exports both')).queryByLabelText('Comment')).not.toBeInTheDocument()

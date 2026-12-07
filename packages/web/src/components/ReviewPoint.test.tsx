@@ -97,13 +97,11 @@ describe('ReviewPoint', () => {
     expect(within(card(1)).queryByText('Why log?')).not.toBeInTheDocument()
   })
 
-  it('collapses to its title row once reviewed, and opens again with its chevron', async () => {
+  it('stays open once reviewed: explanation and chunks still shown', () => {
     show({ point: { ...point, reviewed: true } })
-    expect(screen.queryByRole('region', { name: /^Chunk/ })).not.toBeInTheDocument()
-    expect(screen.queryByText('The constant b changes and its caller logs it.')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Show point' }))
+    expect(screen.getByText('The constant b changes and its caller logs it.')).toBeInTheDocument()
     expect(card(1)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Hide point' })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.queryByRole('button', { name: 'Show point' })).not.toBeInTheDocument()
   })
 
   it('fades when not focused, and focuses on press', async () => {
