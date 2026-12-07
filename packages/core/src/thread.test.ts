@@ -3,6 +3,7 @@ import {
   addAgentMessage,
   addUserMessage,
   agentSolve,
+  agentTask,
   autoApply,
   changeThread,
   isAwaitingAgent,
@@ -56,6 +57,14 @@ describe('thread state machine', () => {
   it('makes a live thread flagged apply now ready to fix without validation', () => {
     expect(isReadyToFix(openThread({ id: 't', anchor, kind: 'live', applyNow: true, message: msg('q') }))).toBe(true)
     expect(isReadyToFix(setApplyNow(live(), true))).toBe(true)
+  })
+
+  it('tells what the agent has to do: fix before answering, nothing on a draft or once answered', () => {
+    expect(agentTask(live())).toBe('answering')
+    expect(agentTask(addAgentMessage(live(), msg('a')))).toBeUndefined()
+    expect(agentTask(validate(propose(live(), msg('p'))))).toBe('fixing')
+    expect(agentTask(setApplyNow(live(), true))).toBe('fixing')
+    expect(agentTask(batched())).toBeUndefined()
   })
 
   it('opens a batched comment as a draft the agent does not see', () => {

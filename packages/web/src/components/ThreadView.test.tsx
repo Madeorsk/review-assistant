@@ -31,6 +31,26 @@ describe('ThreadView', () => {
     expect(screen.getByText('Make it 2.')).toBeInTheDocument()
   })
 
+  it('renders messages as Markdown', () => {
+    const messages = [{ id: 'm1', author: 'agent' as const, text: 'Use **2** in `b`:\n\n- simpler', at }]
+    render(<ThreadView thread={aThread({ messages })} {...baseProps()} />)
+    expect(screen.getByText('2', { selector: 'strong' })).toBeInTheDocument()
+    expect(screen.getByText('b', { selector: 'code' })).toBeInTheDocument()
+    expect(screen.getByText('simpler', { selector: 'ul > li' })).toBeInTheDocument()
+  })
+
+  it('says Claude is answering while the last message is the user’s, and nothing once answered', () => {
+    const { rerender } = render(<ThreadView thread={aThread({ status: 'open', messages: [{ id: 'm1', author: 'user', text: 'Why 3?', at }] })} {...baseProps()} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Claude is answering…')
+    rerender(<ThreadView thread={aThread()} {...baseProps()} />)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('says Claude is applying the fix once validated', () => {
+    render(<ThreadView thread={aThread({ status: 'validated' })} {...baseProps()} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Claude is applying the fix…')
+  })
+
   it('replies, then clears the box, ignoring blank replies', async () => {
     const props = baseProps()
     render(<ThreadView thread={aThread()} {...props} />)

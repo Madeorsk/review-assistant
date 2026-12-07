@@ -111,6 +111,9 @@ export const isAwaitingAgent = (thread: Thread) => thread.status !== 'solved' &&
 /** A thread the agent may fix now: validated, or flagged apply now. */
 export const isReadyToFix = (thread: Thread) => thread.status === 'validated' || (thread.applyNow && thread.status !== 'solved' && thread.status !== 'draft')
 
+/** What the agent has to do on the thread now: apply its fix, answer its last message, or nothing. A fix comes first. */
+export const agentTask = (thread: Thread) => (isReadyToFix(thread) ? 'fixing' : isAwaitingAgent(thread) ? 'answering' : undefined)
+
 /** A batched comment not sent yet: the next batch submission sends it. */
 export const isDraft = (thread: Thread) => thread.status === 'draft'
 

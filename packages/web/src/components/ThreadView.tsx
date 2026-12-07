@@ -1,4 +1,4 @@
-import type { Thread } from '@review-assistant/core'
+import { agentTask, type Thread } from '@review-assistant/core'
 import { CircleCheck } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { Markdown } from './Markdown.tsx'
 
 /** Frames to wait for a composer drawn inside code to reach the page before giving up on focusing it. */
 const MAX_FOCUS_FRAMES = 60
@@ -77,11 +78,12 @@ type ThreadProps = {
 }
 
 /**
- * A review thread: badges, its messages, and its actions.
+ * A review thread: badges, its messages as Markdown, and its actions. While the agent has to answer or fix it, an animated line says so.
  * Solved, it folds into one line with its first message; expanded, it shows the snippet it was opened on, read-only.
  */
 export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, onSolve }: ThreadProps) => {
   const isSolved = thread.status === 'solved'
+  const task = agentTask(thread)
   const [expanded, setExpanded] = useState(false)
   if (isSolved && !expanded) {
     return (
@@ -117,12 +119,23 @@ export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, on
       {isSolved && 'snippet' in thread.anchor && thread.anchor.snippet ? (
         <pre className="rounded-md bg-muted px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{thread.anchor.snippet}</pre>
       ) : null}
-      <ol className="grid gap-1.5">
+      <ol className="grid gap-3">
         {thread.messages.map(message => (
-          <li key={message.id}>
-            <strong className={message.author === 'agent' ? 'text-primary' : undefined}>{message.author}</strong> {message.text}
+          <li key={message.id} className="grid gap-1">
+            <strong className={cn('text-xs', message.author === 'agent' ? 'text-primary' : 'text-muted-foreground')}>{message.author}</strong>
+            <Markdown source={message.text} className="gap-2 text-sm" />
           </li>
         ))}
+        {task ? (
+          <li role="status" className="flex items-center gap-2 text-muted-foreground">
+            <span className="flex gap-1" aria-hidden>
+              {[0, 150, 300].map(delay => (
+                <span key={delay} className="size-1.5 rounded-full bg-current motion-safe:animate-bounce" style={{ animationDelay: `${delay}ms` }} />
+              ))}
+            </span>
+            {task === 'fixing' ? 'Claude is applying the fix…' : 'Claude is answering…'}
+          </li>
+        ) : null}
       </ol>
       {isSolved ? null : (
         <footer className="grid gap-2">
