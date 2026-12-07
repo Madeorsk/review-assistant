@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { api, useReview, useWorkspace } from '../api.ts'
+import { BrandLoader, BrandMark } from '../components/Brand.tsx'
 import { CodeSettings } from '../components/CodeSettings.tsx'
 import { FileCard, PeekCard } from '../components/FileCard.tsx'
 import { ReviewPoint } from '../components/ReviewPoint.tsx'
@@ -202,9 +203,22 @@ export const ReviewPage = () => {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  if (state.status === 'loading') return <p className="p-6 text-muted-foreground">Loading the review…</p>
-  if (state.status === 'missing') return <p className="p-6">{state.message}</p>
-  if (state.status === 'error') return <p className="p-6 text-destructive">{`Review unavailable: ${state.message}`}</p>
+  if (state.status === 'loading')
+    return (
+      <div role="status" className="grid h-screen place-content-center justify-items-center gap-5 text-muted-foreground">
+        <BrandLoader kind="scan-blink" className="size-16 text-primary" />
+        Loading the review…
+      </div>
+    )
+  if (state.status === 'missing' || state.status === 'error')
+    return (
+      <div className="grid h-screen place-content-center justify-items-center gap-5 px-6 text-center">
+        <BrandMark className="size-14 text-primary" />
+        <p className={cn('max-w-md', state.status === 'error' && 'text-destructive')}>
+          {state.status === 'error' ? `Review unavailable: ${state.message}` : state.message}
+        </p>
+      </div>
+    )
 
   const { review, files } = state
   const stats = progress(review)
@@ -254,7 +268,10 @@ export const ReviewPage = () => {
   return (
     <div className="flex h-screen flex-col">
       <header className="flex flex-wrap items-center gap-4 border-b px-6 py-3.5 text-sm">
-        <strong>{review.branch}</strong>
+        <span className="flex items-center gap-2.5">
+          <BrandMark className="size-6 text-primary" />
+          <strong>{review.branch}</strong>
+        </span>
         <span>{`points ${stats.points.done}/${stats.points.total} · tests ${stats.tests.done}/${stats.tests.total}`}</span>
         <Button type="button" size="sm" disabled={stats.batchable === 0} onClick={() => act(api.submitBatch)}>
           {`Submit batch (${stats.batchable})`}
@@ -270,7 +287,7 @@ export const ReviewPage = () => {
         </p>
       ) : null}
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <nav className="flex shrink-0 flex-col overflow-y-auto border-b px-4 py-6 md:w-85 md:border-r md:border-b-0" aria-label="Review entries">
+        <nav className="flex shrink-0 flex-col overflow-y-auto border-b bg-sidebar px-4 py-6 md:w-85 md:border-r md:border-b-0" aria-label="Review entries">
           <div className="grid gap-2.5 px-2">
             <Progress label="Points reviewed" done={stats.points.done} total={stats.points.total} />
             <Progress label="Tests judged" done={stats.tests.done} total={stats.tests.total} />

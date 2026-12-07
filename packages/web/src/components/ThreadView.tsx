@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { BrandLoader } from './Brand.tsx'
 import { Markdown } from './Markdown.tsx'
 
 /** Frames to wait for a composer drawn inside code to reach the page before giving up on focusing it. */
@@ -128,11 +129,7 @@ export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, on
         ))}
         {task ? (
           <li role="status" className="flex items-center gap-2 text-muted-foreground">
-            <span className="flex gap-1" aria-hidden>
-              {[0, 150, 300].map(delay => (
-                <span key={delay} className="size-1.5 rounded-full bg-current motion-safe:animate-bounce" style={{ animationDelay: `${delay}ms` }} />
-              ))}
-            </span>
+            <BrandLoader kind={task === 'fixing' ? 'scan' : 'blink'} className="size-5 text-primary" />
             {task === 'fixing' ? 'Claude is applying the fix…' : 'Claude is answering…'}
           </li>
         ) : null}
