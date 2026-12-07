@@ -16,6 +16,7 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",
     "@fontsource-variable/geist": "5.3.0",
+    "@lezer/highlight": "1.2.5",
     "@review-assistant/core": "workspace:*",
     "@uiw/codemirror-theme-andromeda": "4.25.14",
     "@uiw/codemirror-theme-aura": "4.25.14",

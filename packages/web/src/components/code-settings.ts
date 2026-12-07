@@ -5,11 +5,13 @@ import { githubDarkInit, githubLight } from '@uiw/codemirror-theme-github'
 import { tokyoNightInit } from '@uiw/codemirror-theme-tokyo-night'
 import { vscodeDarkInit } from '@uiw/codemirror-theme-vscode'
 import { useSyncExternalStore } from 'react'
+import { reviewTheme } from './review-theme.ts'
 
 const DEEP = { background: '#0b0c12', gutterBackground: '#0b0c12' }
 
-/** Code themes by name. Dark ones share a near-black background. */
+/** Code themes by name. Review, the app's own, follows the page's light or dark scheme; the other dark ones share a near-black background. */
 export const CODE_THEMES = {
+  Review: reviewTheme,
   'Tokyo Night': tokyoNightInit({ settings: DEEP }),
   Aura: auraInit({ settings: DEEP }),
   Andromeda: andromedaInit({ settings: DEEP }),
@@ -24,7 +26,7 @@ export type CodeSettings = { theme: CodeThemeName; size: number }
 
 export const MIN_CODE_SIZE = 11
 export const MAX_CODE_SIZE = 22
-const DEFAULTS: CodeSettings = { theme: 'Tokyo Night', size: 14 }
+const DEFAULTS: CodeSettings = { theme: 'Review', size: 14 }
 const STORAGE_KEY = 'review-assistant.code-settings'
 
 const isThemeName = (name: unknown): name is CodeThemeName => typeof name === 'string' && name in CODE_THEMES
