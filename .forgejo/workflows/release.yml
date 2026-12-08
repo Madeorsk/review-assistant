@@ -6,6 +6,7 @@ on:
       version:
         description: Version to release (major.minor.patch)
         required: true
+        type: string
 
 jobs:
   release:
