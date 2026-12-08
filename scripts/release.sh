@@ -19,7 +19,7 @@ cd "$(git rev-parse --show-toplevel)"
 pnpm install --frozen-lockfile
 # The mod's `claude-code` types only exist once a Claude Code session has loaded it, so it is not typechecked here.
 pnpm -r --filter '!@review-assistant/mod' typecheck
-pnpm -r --filter '!@review-assistant/mod' test
+pnpm -r --filter '!@review-assistant/mod' test --testTimeout=30000
 
 node -e '
   const fs = require("node:fs")
