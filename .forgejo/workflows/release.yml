@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release (major.minor.patch)
+        required: true
+
+jobs:
+  release:
+    runs-on: docker
+    container:
+      image: node:24-bookworm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Install tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq zip
+          npm install -g pnpm@12.21.0 @anthropic-ai/claude-code@2.1.326
+
+      - name: Build the release
+        run: |
+          git config user.name "Forgejo Actions"
+          git config user.email "actions@zeptotech.net"
+          scripts/release.sh "${{ inputs.version }}"
+          echo "sha=$(git rev-parse HEAD)" >> "$FORGEJO_OUTPUT"
+        id: build
+
+      - name: Push
+        run: git push --atomic origin main "v${{ inputs.version }}"
+
+      - uses: actions/forgejo-release@v2.13.4
+        with:
+          direction: upload
+          tag: v${{ inputs.version }}
+          sha: ${{ steps.build.outputs.sha }}
+          release-dir: dist/release
