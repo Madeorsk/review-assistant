@@ -41,9 +41,44 @@ You end the review knowing the code, not just approving a diff.
 
 ## Install
 
-You need [Claude Code](https://claude.com/claude-code), Node.js and pnpm.
+### From a release (recommended)
+
+You need [Claude Code](https://claude.com/claude-code) and Node.js.
+
+```sh
+claude plugin marketplace add https://code.zeptotech.net/Madeorsk/review-assistant/releases/download/latest/marketplace.json
+claude plugin install review-assistant@review-assistant
+```
+
+`latest` follows the newest release. To stay on one version, put its tag instead: `.../releases/download/v0.2.0/marketplace.json`.
+
+To update, refresh the marketplace, then the plugin:
+
+```sh
+claude plugin marketplace update review-assistant
+claude plugin update review-assistant@review-assistant
+```
+
+To install it for every session of a project, devcontainers included, put this in the project's `.claude/settings.json`:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "review-assistant": {
+      "source": {
+        "source": "url",
+        "url": "https://code.zeptotech.net/Madeorsk/review-assistant/releases/download/latest/marketplace.json"
+      },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": { "review-assistant@review-assistant": true }
+}
+```
 
 ### From the sources
+
+You also need pnpm.
 
 ```sh
 git clone <this repository> review-assistant
@@ -59,23 +94,6 @@ claude --plugin-dir /path/to/review-assistant/packages/mod/plugin
 ```
 
 To load it in every session, set `CLAUDE_CODE_PLUGIN_DIRS` to that same absolute path instead, in your shell or in a devcontainer's `containerEnv`.
-
-### From a git repository
-
-The repository is also a plugin marketplace (`.claude-plugin/marketplace.json`). Publish a branch where the built files are committed, the output of `pnpm build`, on any git server. Then, in a project's `.claude/settings.json`:
-
-```json
-{
-  "extraKnownMarketplaces": {
-    "review-assistant": {
-      "source": { "source": "git", "url": "git@your.server:you/review-assistant.git", "ref": "release" }
-    }
-  },
-  "enabledPlugins": { "review-assistant@review-assistant": true }
-}
-```
-
-Every Claude Code session in that project, devcontainers included, then installs it by itself.
 
 ## How to use it
 
@@ -185,6 +203,12 @@ pnpm check                                  # typecheck and tests of core, serve
 pnpm build                                  # server, web and plugin into packages/mod/plugin
 pnpm --filter @review-assistant/mod test    # plugin tests, after a build
 ```
+
+### Releasing
+
+Run the **Release** workflow from the repository's Actions tab, with the new version, like `0.2.0`. It sets the version, tests and builds, commits and tags `v0.2.0` on main, then publishes the Forgejo release with two assets: the plugin zip and its `marketplace.json`.
+
+To build a release by hand, run `scripts/release.sh 0.2.0` on main. The assets land in `dist/release`. Push what it prints, then upload them to a new Forgejo release for the tag.
 
 ---
 
