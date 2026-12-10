@@ -130,19 +130,21 @@ const fileText = (path: string, head?: string) => {
   return text
 }
 
-/** Text of a repo file at HEAD, fetched again when `path` or `head` changes; `undefined` while loading, `''` when missing. */
+/**
+ * Text of a repo file at HEAD, fetched again when `path` or `head` changes; `undefined` while a new path loads, `''` when missing.
+ * When only `head` changes, the text at the previous head stays until the new one arrives.
+ */
 export const useFileText = (path: string | undefined, head?: string) => {
-  const [text, setText] = useState<string>()
+  const [loaded, setLoaded] = useState<{ path: string; text: string }>()
   useEffect(() => {
-    setText(undefined)
     if (!path) return
     let isCurrent = true
     fileText(path, head)
-      .then(result => isCurrent && setText(result))
-      .catch(() => isCurrent && setText(''))
+      .then(text => isCurrent && setLoaded({ path, text }))
+      .catch(() => isCurrent && setLoaded({ path, text: '' }))
     return () => {
       isCurrent = false
     }
   }, [path, head])
-  return text
+  return path && loaded?.path === path ? loaded.text : undefined
 }

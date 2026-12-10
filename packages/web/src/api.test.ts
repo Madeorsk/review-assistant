@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, useReview } from './api.ts'
+import { api, useFileText, useReview } from './api.ts'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -66,5 +66,24 @@ describe('useReview', () => {
     act(() => listeners.open())
     await act(async () => responses[1](5))
     expect(revision()).toBe(5)
+  })
+})
+
+describe('useFileText', () => {
+  it('keeps the text at the previous head until the new one arrives, and forgets it for another file', async () => {
+    const answers = new Map<string, (text: string) => void>()
+    vi.stubGlobal('fetch', (url: string) => new Promise<Response>(resolve => answers.set(url, text => resolve(new Response(JSON.stringify({ text }), { status: 200 })))))
+    const hook = renderHook(({ path, head }) => useFileText(path, head), { initialProps: { path: 'keep.ts', head: 'h1' } })
+    await act(async () => answers.get('/api/file?path=keep.ts')!('one'))
+    expect(hook.result.current).toBe('one')
+
+    answers.clear()
+    hook.rerender({ path: 'keep.ts', head: 'h2' })
+    expect(hook.result.current).toBe('one')
+    await act(async () => answers.get('/api/file?path=keep.ts')!('two'))
+    expect(hook.result.current).toBe('two')
+
+    hook.rerender({ path: 'other.ts', head: 'h2' })
+    expect(hook.result.current).toBeUndefined()
   })
 })
