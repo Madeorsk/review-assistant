@@ -129,7 +129,7 @@ export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, on
         ))}
         {task ? (
           <li role="status" className="flex items-center gap-2 text-muted-foreground">
-            <BrandLoader kind={task === 'fixing' ? 'scan' : 'blink'} className="size-5 text-primary" />
+            <BrandLoader kind={task === 'fixing' ? 'scan' : 'scan-blink'} className="size-5 text-primary" />
             {task === 'fixing' ? 'Claude is applying the fix…' : 'Claude is answering…'}
           </li>
         ) : null}
