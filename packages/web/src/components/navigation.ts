@@ -15,6 +15,9 @@ export const languageOf = (file: string) => {
   return { server: 'typescript', id }
 }
 
+/** The one value for files without navigation: code views rebuild whenever their extensions change identity. */
+const NO_NAVIGATION: Extension = []
+
 type Registered = { file: string; flash: () => void }
 
 type Options = {
@@ -232,7 +235,7 @@ export const createNavigation = ({ root, servers, connect, openPeek }: Options) 
     /** Navigation extensions for a view of `file`, the same value for every call with that file. Nothing for files no language server handles. */
     extensionsFor: (file: string) => {
       const language = languageOf(file)
-      if (!language || !servers.includes(language.server)) return []
+      if (!language || !servers.includes(language.server)) return NO_NAVIGATION
       let extension = extensions.get(file)
       if (!extension) {
         const client = clientOf(language.server)

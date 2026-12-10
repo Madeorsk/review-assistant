@@ -150,6 +150,23 @@ describe('language servers', () => {
     navigation.close()
   })
 
+  it('draws the code of a file no language server handles once, not again on every render', async () => {
+    const navigation = createNavigation({ root: ROOT, servers: ['typescript'], connect: async () => fakeServer({ file: 'src/a.ts', line: 1 }), openPeek: () => undefined })
+    const created = vi.fn()
+    const Card = () => {
+      const { cardRef, onView } = useNavigableCard(navigation, 'README.md')
+      return (
+        <section ref={cardRef}>
+          <CodeView path="README.md" text="x" hunks={[]} onSelectionChange={() => undefined} extensions={navigation.extensionsFor('README.md')} onView={view => (view && created(), onView(view))} />
+        </section>
+      )
+    }
+    render(<Card />)
+    await act(() => new Promise(resolve => setTimeout(resolve, 200)))
+    expect(created).toHaveBeenCalledTimes(1)
+    navigation.close()
+  })
+
   it('starts no language server before a file of its language shows', () => {
     const connect = vi.fn(async () => fakeServer({ file: 'src/a.ts', line: 1 }))
     const navigation = createNavigation({ root: ROOT, servers: ['typescript', 'php'], connect, openPeek: () => undefined })
