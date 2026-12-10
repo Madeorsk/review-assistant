@@ -134,6 +134,18 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     return git.showAt(review.base, path)
   }
 
+  /** What the agent is doing right now, as the host recorded it from its tool calls. */
+  const activity = {
+    read: async () => store.loadActivity(await git.currentBranch()),
+    changedAt: async () => store.activityChangedAt(await git.currentBranch()),
+    /** Records `text` as the agent's activity, or clears it without. Does nothing on a branch without a review. */
+    set: async (text?: string) => {
+      const branch = await git.currentBranch()
+      if ((await store.changedAt(branch)) === undefined) return
+      await store.saveActivity(branch, text ? { text, at: now() } : null)
+    },
+  }
+
   /** What the agent has to act on: threads awaiting an answer and threads ready to fix. Drafts stay hidden until their batch is submitted. */
   const agentQueue = async () => {
     const review = await read()
@@ -223,7 +235,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     },
   }
 
-  return { read, readDiff, headCommit, readFileAtHead, readFileAtBase, changedAt, start, setReviewPoints, setTests, setNonCriticalFiles, agentQueue, agent, user }
+  return { read, readDiff, headCommit, readFileAtHead, readFileAtBase, changedAt, activity, start, setReviewPoints, setTests, setNonCriticalFiles, agentQueue, agent, user }
 }
 
 export type ReviewService = ReturnType<typeof createReviewService>

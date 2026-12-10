@@ -253,3 +253,16 @@ describe('review service following HEAD', () => {
     expect(saved.tests[0]).toMatchObject({ range: { start: 10, end: 10 }, verdict: 'ok' })
   })
 })
+
+describe('review service activity', () => {
+  it('records what the agent does and clears it, only on a branch with a review', async () => {
+    const { service } = setupService()
+    await service.activity.set('Reading a.ts')
+    expect(await service.activity.read()).toBeUndefined()
+    await service.start()
+    await service.activity.set('Reading a.ts')
+    expect(await service.activity.read()).toEqual({ text: 'Reading a.ts', at: '2026-11-28T10:00:00.000Z' })
+    await service.activity.set()
+    expect(await service.activity.read()).toBeUndefined()
+  })
+})

@@ -1,3 +1,4 @@
+import { activityPath, type Activity } from './activity.ts'
 import { InvalidReviewError, parseReview, type Review } from './review.ts'
 
 /** File access a host provides to core. Paths are relative to the reviewed repo root, or absolute. */
@@ -96,7 +97,24 @@ export const createReviewStore = (storage: StoragePort) => {
   /** Modification time of the branch's review file, `undefined` when there is none. */
   const changedAt = async (branch: string) => (await storage.stat(reviewPath(branch)))?.mtimeMs
 
-  return { load, save, update, changedAt }
+  /** The branch's recorded activity, `undefined` when none is, or when its file holds anything else. */
+  const loadActivity = async (branch: string) => {
+    const text = await storage.read(activityPath(branch))
+    try {
+      const activity = JSON.parse(text ?? 'null') as Partial<Activity> | null
+      return typeof activity?.text === 'string' && typeof activity.at === 'string' ? (activity as Activity) : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Records the branch's activity; `null` clears it. */
+  const saveActivity = (branch: string, activity: Activity | null) => storage.write(activityPath(branch), JSON.stringify(activity))
+
+  /** Modification time of the branch's activity file, `undefined` when there is none. */
+  const activityChangedAt = async (branch: string) => (await storage.stat(activityPath(branch)))?.mtimeMs
+
+  return { load, save, update, changedAt, loadActivity, saveActivity, activityChangedAt }
 }
 
 export type ReviewStore = ReturnType<typeof createReviewStore>
