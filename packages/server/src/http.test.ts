@@ -50,6 +50,15 @@ describe('HTTP API', () => {
     expect(body.files.map((f: { path: string }) => f.path)).toEqual(['a.ts'])
   })
 
+  it('serves the current HEAD as the review head once a fix is committed', async () => {
+    const { call, service, repo } = await setup()
+    await service.start()
+    repo.commit({ 'a.ts': 'three\n' })
+    const head = repo.git('rev-parse', 'HEAD').trim()
+    expect((await call('/api/review')).body.review.head).toBe(head)
+    expect(await call('/api/file?path=a.ts')).toEqual({ status: 200, body: { text: 'three\n' } })
+  })
+
   it('serves a file at HEAD, or 404', async () => {
     const { call, service } = await setup()
     await service.start()
@@ -176,6 +185,22 @@ describe('HTTP API', () => {
     await changed
     await reader.cancel()
     expect(received).toContain('event: change')
+  }, 5000)
+
+  it('streams a change event when a commit moves HEAD, the review file untouched', async () => {
+    const { web, service, repo } = await setup()
+    await service.start()
+    const response = await fetch(new URL('/api/events', web.url))
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    const nextChange = async () => {
+      let received = ''
+      while (!received.includes('event: change')) received += decoder.decode((await reader.read()).value)
+    }
+    await nextChange()
+    repo.commit({ 'a.ts': 'three\n' })
+    await nextChange()
+    await reader.cancel()
   }, 5000)
 })
 

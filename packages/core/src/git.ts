@@ -61,10 +61,13 @@ export const createGitReader = (process: ProcessPort) => {
   /** Parsed `base..HEAD` diff for a known base commit. */
   const diffFrom = async (base: string) => parseDiff(await git('-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-M', base, 'HEAD'))
 
+  /** Commit hash of HEAD. */
+  const headCommit = async () => (await git('rev-parse', 'HEAD')).trim()
+
   /** The branch, its base and head commits, and the parsed `base..HEAD` diff. */
   const readBranchDiff = async (override?: string) => {
-    const [branch, base, head] = await Promise.all([currentBranch(), resolveBase(override), git('rev-parse', 'HEAD')])
-    return { branch, base, head: head.trim(), files: await diffFrom(base) }
+    const [branch, base, head] = await Promise.all([currentBranch(), resolveBase(override), headCommit()])
+    return { branch, base, head, files: await diffFrom(base) }
   }
 
   /** Content of a repo-relative file at a commit. Throws `GitError` when the commit has no such file. */
@@ -73,7 +76,7 @@ export const createGitReader = (process: ProcessPort) => {
   /** Content of a repo-relative file at HEAD. Throws `GitError` when HEAD has no such file. */
   const showAtHead = (path: string) => showAt('HEAD', path)
 
-  return { currentBranch, resolveBase, repoRoot, readBranchDiff, diffFrom, showAt, showAtHead }
+  return { currentBranch, resolveBase, repoRoot, headCommit, readBranchDiff, diffFrom, showAt, showAtHead }
 }
 
 export type GitReader = ReturnType<typeof createGitReader>

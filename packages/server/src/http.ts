@@ -83,9 +83,9 @@ const send = (response: ServerResponse, status: number, body: unknown) => {
 
 /**
  * HTTP handler for the web UI: a JSON API over the review service, a server-sent event stream
- * emitting `change` whenever the review file changes, and the built web UI from `webRoot`.
+ * emitting `change` whenever the review file changes or HEAD moves, and the built web UI from `webRoot`.
  *
- * Routes: `GET /api/review`, `GET /api/file?path=[&at=base]`, `GET /api/image?path=` (from the working tree), `GET /api/events`, `POST /api/threads`,
+ * Routes: `GET /api/review` (its `head` is the current HEAD, matching the diff), `GET /api/file?path=[&at=base]`, `GET /api/image?path=` (from the working tree), `GET /api/events`, `POST /api/threads`,
  * `GET /api/workspace`, `POST /api/open`, `POST /api/threads/:id/{reply,validate,apply-now,solve}`, `POST /api/reviewed`, `POST /api/tests/:id/{verdict,challenge}`, `POST /api/batches`.
  * Call `close()` to stop the change polling.
  */
@@ -107,10 +107,11 @@ export const editorCommand = (template: string, file: string, line: number) =>
 
 export const createHttpHandler = (service: ReviewService, options: { webRoot?: string; workspace?: WorkspaceOptions } = {}) => {
   const listeners = new Set<ServerResponse>()
-  let lastChange: number | undefined
+  let lastChange: string | undefined
   const timer = setInterval(async () => {
     if (!listeners.size) return
-    const changed = await service.changedAt().catch(() => undefined)
+    const [changedAt, head] = await Promise.all([service.changedAt().catch(() => undefined), service.headCommit().catch(() => undefined)])
+    const changed = `${changedAt}:${head}`
     if (changed === lastChange) return
     lastChange = changed
     for (const listener of listeners) listener.write('event: change\ndata: {}\n\n')
@@ -124,7 +125,8 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
     if (route === 'GET /api/review') {
       const review = await service.read()
       if (!review) throw new HttpError(404, 'No review for this branch. Run /code-review-start in Claude Code.')
-      return send(response, 200, { review, files: await service.readDiff() })
+      const [files, head] = await Promise.all([service.readDiff(), service.headCommit()])
+      return send(response, 200, { review: { ...review, head }, files })
     }
     if (route === 'GET /api/file') {
       const path = url.searchParams.get('path')
