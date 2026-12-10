@@ -2,6 +2,7 @@ import { isItemReviewed, otherFiles, progress, rankedPoints, type Review, type R
 import { ChevronRight, Circle, CircleCheck } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
+import { holdCurrentInView } from '@/lib/scroll'
 import { cn } from '@/lib/utils'
 import { api, useReview, useWorkspace } from '../api.ts'
 import { BrandLoader, BrandMark } from '../components/Brand.tsx'
@@ -415,7 +416,7 @@ export const ReviewPage = () => {
             ))}
           </dl>
         </nav>
-        <main className="flex-1 overflow-y-auto px-6 py-10 md:px-12">
+        <main ref={holdCurrentInView} className="flex-1 overflow-y-auto px-6 py-10 md:px-12">
           <div className="mx-auto grid max-w-6xl gap-8">
             {focus?.kind === 'test' ? (
               <TestList focusedTest={focus.id} challengeSignal={focusSignal} revealSignal={revealSignal} onJudge={test => judge(review, test)} review={review} files={files} navigation={navigation} act={act} />

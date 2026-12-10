@@ -59,7 +59,7 @@ const FileRow = ({ entry, open, onToggle, focused, revealSignal, ...shared }: Sh
   }, [focused, revealSignal])
 
   return (
-    <li ref={row} className={cn('scroll-mt-10 rounded-xl border bg-card', focused && 'outline-2 outline-offset-2 outline-primary')}>
+    <li ref={row} aria-current={focused || undefined} className={cn('scroll-mt-10 rounded-xl border bg-card', focused && 'outline-2 outline-offset-2 outline-primary')}>
       <button
         type="button"
         aria-expanded={open}
