@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { useActivity } from '../api.ts'
 import { BrandLoader } from './Brand.tsx'
 import { Markdown } from './Markdown.tsx'
 
@@ -86,6 +87,7 @@ type ThreadProps = {
 export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, onSolve }: ThreadProps) => {
   const isSolved = thread.status === 'solved'
   const task = agentTask(thread)
+  const activity = useActivity()
   const [expanded, setExpanded] = useState(!isSolved)
   if (isSolved && !expanded) {
     return (
@@ -130,8 +132,11 @@ export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, on
         ))}
         {task ? (
           <li role="status" className="flex items-center gap-2 text-muted-foreground">
-            <BrandLoader className="size-5 text-primary" />
-            {task === 'fixing' ? 'Claude is applying the fix…' : 'Claude is answering…'}
+            <BrandLoader className="size-5 shrink-0 text-primary" />
+            <span className="grid min-w-0">
+              {task === 'fixing' ? 'Claude is applying the fix…' : 'Claude is answering…'}
+              {activity ? <span className="truncate text-xs">{activity.text}</span> : null}
+            </span>
           </li>
         ) : null}
       </ol>

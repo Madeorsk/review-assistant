@@ -1,5 +1,5 @@
-import type { Anchor, DiffFile, Review, Thread } from '@review-assistant/core'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Activity, Anchor, DiffFile, Review, Thread } from '@review-assistant/core'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 export class ApiError extends Error {
   constructor(
@@ -60,6 +60,22 @@ export const useWorkspace = () => {
   return workspace
 }
 
+let activity: Activity | null = null
+const activityListeners = new Set<() => void>()
+
+const setActivity = (next: Activity | null) => {
+  activity = next
+  for (const listener of activityListeners) listener()
+}
+
+const subscribeActivity = (listener: () => void) => {
+  activityListeners.add(listener)
+  return () => activityListeners.delete(listener)
+}
+
+/** What Claude is doing right now, e.g. `Reading src/a.ts`, as the server streams it to `useReview`; `null` between turns. */
+export const useActivity = () => useSyncExternalStore(subscribeActivity, () => activity)
+
 export type ReviewState =
   | { status: 'loading' }
   | { status: 'missing'; message: string }
@@ -94,6 +110,7 @@ export const useReview = () => {
       hasConnected = true
     })
     events.addEventListener('change', () => void reload())
+    events.addEventListener('activity', event => setActivity(JSON.parse((event as MessageEvent<string>).data)))
     return () => events.close()
   }, [reload])
   return { state, reload }

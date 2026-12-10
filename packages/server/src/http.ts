@@ -83,7 +83,8 @@ const send = (response: ServerResponse, status: number, body: unknown) => {
 
 /**
  * HTTP handler for the web UI: a JSON API over the review service, a server-sent event stream
- * emitting `change` whenever the review file changes or HEAD moves, and the built web UI from `webRoot`.
+ * emitting `change` whenever the review file changes or HEAD moves, and `activity` with the agent's current activity (or `null`)
+ * on connection and whenever it changes, and the built web UI from `webRoot`.
  *
  * Routes: `GET /api/review` (its `head` is the current HEAD, matching the diff), `GET /api/file?path=[&at=base]`, `GET /api/image?path=` (from the working tree), `GET /api/events`, `POST /api/threads`,
  * `GET /api/workspace`, `POST /api/open`, `POST /api/threads/:id/{reply,validate,apply-now,solve}`, `POST /api/reviewed`, `POST /api/tests/:id/{verdict,challenge}`, `POST /api/batches`.
@@ -109,9 +110,22 @@ export const editorCommand = (template: string, file: string, line: number) =>
 export const createHttpHandler = (service: ReviewService, options: { webRoot?: string; workspace?: WorkspaceOptions; host?: string } = {}) => {
   const listeners = new Set<ServerResponse>()
   let lastChange: string | undefined
+  let lastActivity: number | undefined
+  const sendActivity = async (targets: Iterable<ServerResponse>) => {
+    const activity = (await service.activity.read().catch(() => undefined)) ?? null
+    for (const target of targets) target.write(`event: activity\ndata: ${JSON.stringify(activity)}\n\n`)
+  }
   const timer = setInterval(async () => {
     if (!listeners.size) return
-    const [changedAt, head] = await Promise.all([service.changedAt().catch(() => undefined), service.headCommit().catch(() => undefined)])
+    const [changedAt, head, activityAt] = await Promise.all([
+      service.changedAt().catch(() => undefined),
+      service.headCommit().catch(() => undefined),
+      service.activity.changedAt().catch(() => undefined),
+    ])
+    if (activityAt !== lastActivity) {
+      lastActivity = activityAt
+      await sendActivity(listeners)
+    }
     const changed = `${changedAt}:${head}`
     if (changed === lastChange) return
     lastChange = changed
@@ -168,6 +182,7 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
       response.write(': connected\n\n')
       listeners.add(response)
+      void sendActivity([response])
       request.on('close', () => listeners.delete(response))
       return
     }

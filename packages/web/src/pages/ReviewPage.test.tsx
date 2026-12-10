@@ -230,6 +230,26 @@ describe('ReviewPage', () => {
     expect(await screen.findByText('points 2/2 · tests 0/1')).toBeInTheDocument()
   })
 
+  it('shows what Claude is doing under a thread it answers, as the server streams it', async () => {
+    const question = {
+      id: 'th1',
+      anchor: { file: 'src/a.ts', range: { start: 2, end: 2 }, snippet: 'const b = 3' },
+      kind: 'live' as const,
+      status: 'open' as const,
+      applyNow: false,
+      autoApplied: false,
+      messages: [{ id: 'm1', author: 'user' as const, text: 'Why 3?', at }],
+    }
+    review = aReview({ threads: [question] })
+    render(<ReviewPage />)
+    const status = within(await screen.findByRole('article', { name: 'Thread on src/a.ts:2-2' })).getByRole('status')
+    const stream = (data: unknown) => act(async () => (eventSource.listeners.activity as (event: { data: string }) => void)({ data: JSON.stringify(data) }))
+    await stream({ text: 'Reading src/a.ts', at })
+    expect(status).toHaveTextContent('Claude is answering…Reading src/a.ts')
+    await stream(null)
+    expect(status).toHaveTextContent(/^Claude is answering…$/)
+  })
+
   it('shows a refused action', async () => {
     review = aReview({
       threads: [

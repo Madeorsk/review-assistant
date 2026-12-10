@@ -204,6 +204,27 @@ describe('HTTP API', () => {
   }, 5000)
 })
 
+describe('activity stream', () => {
+  it('streams the agent activity on connection, then each time it changes', async () => {
+    const { web, service } = await setup()
+    await service.start()
+    const response = await fetch(new URL('/api/events', web.url))
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let received = ''
+    const nextActivity = async () => {
+      while (!/event: activity\ndata: .*\n\n/.test(received)) received += decoder.decode((await reader.read()).value)
+      const [whole, data] = received.match(/event: activity\ndata: (.*)\n\n/)!
+      received = received.slice(received.indexOf(whole) + whole.length)
+      return JSON.parse(data)
+    }
+    expect(await nextActivity()).toBeNull()
+    await service.activity.set('Reading a.ts')
+    expect(await nextActivity()).toMatchObject({ text: 'Reading a.ts' })
+    await reader.cancel()
+  }, 5000)
+})
+
 describe('repo images', () => {
   it('serves an image of the repo with its type, and refuses other files and paths outside the repo', async () => {
     const { web, repo } = await setup({ workspace: true })
