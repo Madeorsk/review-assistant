@@ -120,3 +120,37 @@ describe('wake bridge', () => {
     await ui.unmount()
   })
 })
+
+describe('activity', () => {
+  const ACTIVITY_PATH = '/repo/.claude/code-review/feat/x.activity'
+  const recorded = (files: Map<string, string>) => JSON.parse(files.get(ACTIVITY_PATH) ?? 'null')?.text
+
+  test('names each tool call as what the agent does, and clears it when the turn ends', async ($, on) => {
+    const clock = mock.clock(on)
+    const files = fakeRepo(on)
+    on('tool.call', () => ({ result: 'ok' }) as never)
+    on('turn.start', () => ({ turnId: 'turn-1' }))
+    on('turn.complete', () => ({ text: 'done' }))
+    await startSession($, on)
+    files.set(REVIEW_PATH, review([question]))
+
+    await $.turn.start(turn)
+    await $.tool.call({ tool: 'Read', file_path: '/repo/src/a.ts' } as never)
+    await clock.settle()
+    expect(recorded(files)).toBe('Reading src/a.ts')
+
+    await $.turn.complete(ended)
+    expect(recorded(files)).toBeUndefined()
+  })
+
+  test('records nothing on a branch without a review', async ($, on) => {
+    const clock = mock.clock(on)
+    const files = fakeRepo(on)
+    on('tool.call', () => ({ result: 'ok' }) as never)
+    await startSession($, on)
+
+    await $.tool.call({ tool: 'Read', file_path: '/repo/src/a.ts' } as never)
+    await clock.settle()
+    expect(files.has(ACTIVITY_PATH)).toBe(false)
+  })
+})

@@ -18,3 +18,6 @@ export const busy = atom({ plugin: 'review-assistant', key: 'busy' } as const, f
 
 /** URL of the web server the mod started for this session, `null` while none runs. */
 export const webUrl = atom({ plugin: 'review-assistant', key: 'webUrl' } as const, null as string | null, { shape: 'web-url-1' })
+
+/** What the agent is doing right now, e.g. `Reading src/a.ts`, `null` between turns. */
+export const activity = atom({ plugin: 'review-assistant', key: 'activity' } as const, null as string | null, { shape: 'activity-1' })

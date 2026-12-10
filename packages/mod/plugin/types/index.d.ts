@@ -13,6 +13,7 @@ declare module 'claude-code' {
       dispatched: Shaped<string[]>
       busy: Shaped<boolean>
       webUrl: Shaped<string | null>
+      activity: Shaped<string | null>
     }
   }
 }

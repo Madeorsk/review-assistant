@@ -1,5 +1,5 @@
 import type { Register } from 'claude-code'
-import { startPolling, trackTurns } from './bridge.ts'
+import { setActivity, startPolling, trackTurns } from './bridge.ts'
 import { registerCommands, serveCommands } from './commands.ts'
 import { renderPane, trackCursor } from './pane.tsx'
 import { registerAgentTools, serveAgentTools } from './tools.ts'
@@ -11,6 +11,7 @@ export const register: Register = on => {
     await registerCommands($)
     await registerWebCommand($)
     await forgetWebServer($)
+    await setActivity($)
     startPolling($)
     return next(e)
   })

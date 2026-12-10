@@ -1,5 +1,6 @@
 import type { EngineInterface, On } from 'claude-code'
 import { createAgentTools } from '@review-assistant/core'
+import { noteActivity } from './bridge.ts'
 import { refreshPane } from './pane.tsx'
 import { reviewService } from './services.ts'
 
@@ -16,9 +17,13 @@ export async function registerAgentTools($: EngineInterface) {
   }
 }
 
-/** Answers calls to the registered agent tools. A tool error reaches the model as an error result. */
+/**
+ * Answers calls to the registered agent tools; a tool error reaches the model as an error result.
+ * Every tool call, of any tool, is also named as the agent's current activity; see `noteActivity`.
+ */
 export function serveAgentTools(on: On) {
   on('tool.call', async ($, e, next) => {
+    noteActivity($, e)
     if (!e.tool.startsWith(PREFIX)) return next(e)
     const tool = agentTools($).find(candidate => PREFIX + candidate.name === e.tool)
     if (!tool) return next(e)

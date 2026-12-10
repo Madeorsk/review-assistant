@@ -1,13 +1,18 @@
 import { read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
+import { activityLabel, createGitReader } from '@review-assistant/core'
+import { engineProcess } from './adapters.ts'
 import { remember, wakeUp } from './bridge-model.ts'
 import { refreshPane } from './pane.tsx'
 import { reviewService } from './services.ts'
-import { busy, dispatched } from './state.ts'
+import { activity, busy, dispatched } from './state.ts'
 
 const POLL_MS = 3000
 
 let lastChange: number | undefined
+
+/** The repo root, read once per module load to shorten paths in activity labels. */
+let root: Promise<string> | undefined
 
 /**
  * Starts a turn for whatever in the review needs the agent and was not dispatched yet.
@@ -55,9 +60,28 @@ export function trackTurns(on: On) {
     const result = await next(e)
     if (!e.agentId) {
       await update($, busy, () => false)
+      await setActivity($)
       await refreshPane($)
       await wakeAgent($)
     }
     return result
   })
+}
+
+/** Records `text` as what the agent is doing, for the pane and the web UI, or clears it without. A failure only reaches the debug log. */
+export async function setActivity($: EngineInterface, text?: string) {
+  try {
+    await update($, activity, () => text ?? null)
+    await reviewService($).activity.set(text)
+  } catch (error) {
+    $.ui.log(`review-assistant: activity not recorded: ${error instanceof Error ? error.message : String(error)}`, { to: 'debug' })
+  }
+}
+
+/** Names a tool call of any loop as the agent's current activity. Starts the write and returns at once, so the call is not held up. */
+export function noteActivity($: EngineInterface, call: Parameters<typeof activityLabel>[0]) {
+  void (async () => {
+    root ??= createGitReader(engineProcess($)).repoRoot()
+    await setActivity($, activityLabel(call, await root.catch(() => '')))
+  })()
 }

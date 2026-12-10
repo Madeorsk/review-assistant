@@ -7,7 +7,7 @@ import { wakeAgent } from './bridge.ts'
 import { markdownBlocks, markdownRows } from './markdown-blocks.ts'
 import { afterToggle, firstUnchecked, fit, isRowKey, keepInView, paneRows, previewWindow, wrapText, type PaneRow } from './pane-rows.ts'
 import { reviewService } from './services.ts'
-import { paneView, reviewRevision, webUrl as webUrlAtom } from './state.ts'
+import { activity as activityAtom, paneView, reviewRevision, webUrl as webUrlAtom } from './state.ts'
 import { composerView, threadBadges } from './thread-view.tsx'
 
 const PANE_ID = 'review-assistant'
@@ -181,6 +181,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
 
   const stats = progress(review)
   const webUrl = await read($, webUrlAtom)
+  const doing = await read($, activityAtom)
   const LINK_LABEL = 'Open in browser'
   const headerRoom = bodyColumns - (webUrl ? LINK_LABEL.length + webUrl.length + 4 : 0)
   const header = (
@@ -333,7 +334,9 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
             ...text(`preview:message:${message.id}:author`, `${message.author}:`, { bold: true }),
             ...markdown(`preview:message:${message.id}`, message.text),
           ]),
-          ...(agentTask(cursor.thread) ? text('preview:task', agentTask(cursor.thread) === 'fixing' ? 'Claude is applying the fix...' : 'Claude is answering...', { dim: true }) : []),
+          ...(agentTask(cursor.thread)
+            ? text('preview:task', `${agentTask(cursor.thread) === 'fixing' ? 'Claude is applying the fix...' : 'Claude is answering...'}${doing ? ` ${doing}` : ''}`, { dim: true })
+            : []),
           ...blank('preview:gap'),
           ...code,
         ]
