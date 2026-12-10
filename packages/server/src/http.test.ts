@@ -260,10 +260,10 @@ describe('cross-site protection', () => {
       request.end(options.body)
     })
 
-  it('serves on the configured host, its URL naming it', async () => {
-    const { web, call, service } = await setup({ host: 'localhost' })
+  it('serves on every interface with a wildcard host, its URL on 127.0.0.1', async () => {
+    const { web, call, service } = await setup({ host: '0.0.0.0' })
     await service.start()
-    expect(new URL(web.url).hostname).toBe('localhost')
+    expect(new URL(web.url).hostname).toBe('127.0.0.1')
     expect((await call('/api/review')).status).toBe(200)
   })
 
