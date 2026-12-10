@@ -116,6 +116,12 @@ Claude reads the diff against the base branch and builds the review: ranked poin
 
 The review pane opens above the prompt.
 
+Pick up a review later, in any session on the same branch, without rebuilding it:
+
+```
+/code-review-open
+```
+
 ### 3. Review in the pane
 
 Press **ctrl+x tab**, or click the pane, to give it the keyboard. The list is on the left, a preview of the current row on the right.
