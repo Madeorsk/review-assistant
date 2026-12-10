@@ -64,7 +64,8 @@ const jinja = languages.find(language => language.name === 'Jinja')
 /** Twig shares Jinja's tag syntax, so `.twig` files reuse the Jinja grammar, which highlights the HTML around the tags too. */
 const twig = jinja && LanguageDescription.of({ name: 'Twig', extensions: ['twig'], load: () => jinja.load() })
 
-const LANGUAGES = twig ? [twig, ...languages] : languages
+/** Languages CodeMirror can highlight, Twig included. */
+export const LANGUAGES = twig ? [twig, ...languages] : languages
 
 /** The language of `path` by its file name, `undefined` for a file CodeMirror has no grammar for. Its support loads on first use. */
 const languageFor = (path: string) => LanguageDescription.matchFilename(LANGUAGES, path.split('/').pop() ?? path) ?? undefined

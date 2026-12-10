@@ -1,0 +1,27 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { Markdown } from './Markdown.tsx'
+
+const source = ['Change `b`:', '', '```js', 'const b = 2', 'if (b) {', '  return b', '}', '```'].join('\n')
+
+describe('Markdown', () => {
+  it('shows fenced code as a code block, line by line, keeping inline code inline', () => {
+    render(<Markdown source={source} />)
+    const block = screen.getByRole('region', { name: 'Code block' })
+    expect([...block.querySelectorAll('.cm-line')].map(line => line.textContent)).toEqual(['const b = 2', 'if (b) {', '  return b', '}'])
+    expect(screen.getByText('b', { selector: 'p > code' })).toBeInTheDocument()
+  })
+
+  it('highlights the code in its language', async () => {
+    render(<Markdown source={source} />)
+    const block = screen.getByRole('region', { name: 'Code block' })
+    await waitFor(() => expect(block.querySelector('.cm-line span')).toHaveTextContent('const'))
+  })
+
+  it('shows the new code when the message changes', () => {
+    const { rerender } = render(<Markdown source={source} />)
+    rerender(<Markdown source={'```\nnext()\n```'} />)
+    expect(screen.getAllByRole('region', { name: 'Code block' })).toHaveLength(1)
+    expect(screen.getByRole('region', { name: 'Code block' })).toHaveTextContent('next()')
+  })
+})
