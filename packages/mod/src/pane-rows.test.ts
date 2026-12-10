@@ -54,6 +54,14 @@ describe('pane rows', () => {
     ])
   })
 
+  it('list the threads on a text item under it', () => {
+    const value = review({
+      points: [{ id: 'p1', rank: 1, title: 'First', explanation: 'e', items: [{ kind: 'text', title: 'Why', markdown: 'm' }, code('A', 2)], reviewed: false }],
+      threads: [{ id: 'on-why', anchor: { pointId: 'p1', item: 0, title: 'Why' }, kind: 'live', status: 'open', applyNow: false, autoApplied: false, messages: [] }],
+    })
+    expect(keys(value).slice(0, 4)).toEqual(['point:p1', 'item:p1:0', 'thread:on-why', 'item:p1:1'])
+  })
+
   it('leave the other files row out when every changed file is in the review', () => {
     expect(keys(review()).at(-1)).toBe('files')
     expect(rowsOf(review(), []).some(row => row.key === 'files')).toBe(false)

@@ -1,4 +1,4 @@
-import { isItemReviewed, otherFiles, rankedPoints, threadsFor, type DiffFile, type Review, type ReviewPoint, type TestEntry, type Thread } from '@review-assistant/core'
+import { isItemReviewed, otherFiles, rankedPoints, threadsFor, threadsOnItem, type DiffFile, type Review, type ReviewPoint, type TestEntry, type Thread } from '@review-assistant/core'
 
 /** One line of the pane's list. Its `key` is both the Button's key and the cursor's value. */
 export type PaneRow =
@@ -15,7 +15,7 @@ const ROW_KEY = /^(point|item|step|thread|test):|^files$/
 export const isRowKey = (key: string) => ROW_KEY.test(key)
 
 /**
- * The pane's list in reading order: each point, then its items, a walkthrough's steps and the threads on a code item under it.
+ * The pane's list in reading order: each point, then its items, a walkthrough's steps and the threads on an item under it.
  * Then the tests with their challenges, the threads on no item, and the other changed files of the diff `files` when there are some.
  */
 export const paneRows = (review: Review, files: readonly DiffFile[]): PaneRow[] => {
@@ -34,6 +34,7 @@ export const paneRows = (review: Review, files: readonly DiffFile[]): PaneRow[] 
       rows.push({ kind: 'item', key: `item:${point.id}:${index}`, point, index })
       if (item.kind === 'walkthrough') item.steps.forEach((_, step) => rows.push({ kind: 'step', key: `step:${point.id}:${index}:${step}`, point, index, step }))
       if (item.kind === 'code') addThreads(threadsFor(review, { file: item.file, range: item.range, title: '' }))
+      addThreads(threadsOnItem(review, point.id, index))
     })
   }
   for (const test of review.tests) {
