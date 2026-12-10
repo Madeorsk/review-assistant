@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { checkPlainText, checkSteps, ItemSchema, LineRangeSchema, ReviewPointFieldsSchema, TestEntrySchema } from './review.ts'
+import { checkPlainText, checkSteps, ItemSchema, LineRangeSchema, ReviewPointFieldsSchema, StepSchema, TestEntrySchema } from './review.ts'
 import { queueInstructions, reviewInstructions } from './prompts.ts'
 import { reviewSlice } from './review-view.ts'
 import type { ReviewService } from './service.ts'
@@ -126,7 +126,7 @@ export const createAgentTools = (service: ReviewService) => [
   ),
   tool(
     'update_review_points',
-    'Update review points touched by a fix. Changed items lose their check. Plain, short words only.',
+    'Update review points touched by a fix: items replaces the whole list, itemChanges patch single items. Changed items lose their check. Plain, short words only.',
     {
       points: z.array(
         z
@@ -135,6 +135,22 @@ export const createAgentTools = (service: ReviewService) => [
             title: z.string().min(1).optional(),
             explanation: z.string().min(1).optional(),
             items: z.array(ItemSchema).min(1).optional(),
+            itemChanges: z
+              .array(
+                z.object({
+                  index: z.int().min(0),
+                  title: z.string().min(1).optional(),
+                  file: z.string().min(1).optional(),
+                  range: LineRangeSchema.optional(),
+                  note: z.string().min(1).optional(),
+                  markdown: z.string().min(1).optional(),
+                  svg: z.string().min(1).optional(),
+                  path: z.string().min(1).optional(),
+                  steps: z.array(StepSchema).min(1).optional(),
+                }),
+              )
+              .optional()
+              .describe('New values for some fields of single items, by index, after items when both are given. The item keeps its kind and other fields.'),
           })
           .superRefine((point, context) => {
             if (point.items) checkSteps({ items: point.items }, context)

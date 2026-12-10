@@ -188,6 +188,36 @@ describe('agent tools', () => {
     expect((await service.read())!.points[0]).toMatchObject({ items, reviewed: false })
   })
 
+  it('patch one field of an item, keeping the other items and fields', async () => {
+    const { call, service } = setupService()
+    await call('start_review')
+    const why = { kind: 'text', title: 'Why', markdown: 'Because.' }
+    await call('set_review_points', { points: [{ ...point, items: [code, why] }] })
+    const [{ id }] = (await service.read())!.points
+    await service.user.setReviewed(id, true)
+    await call('update_review_points', { points: [{ id, itemChanges: [{ index: 0, range: { start: 1, end: 3 } }] }] })
+    expect((await service.read())!.points[0]).toMatchObject({ items: [{ ...code, range: { start: 1, end: 3 } }, why], reviewedItems: [1] })
+  })
+
+  it('refuse a patch on a field the item lacks, an unknown item or too many words, leaving the review unchanged', async () => {
+    const { call, service } = setupService()
+    await call('start_review')
+    await call('set_review_points', { points: [point] })
+    const before = await service.read()
+    const [{ id }] = before!.points
+    const long = Array.from({ length: 26 }, () => 'word').join(' ')
+    expect(await call('update_review_points', { points: [{ id, itemChanges: [{ index: 0, markdown: 'm' }] }] })).toMatchObject({
+      isError: true,
+      text: expect.stringContaining('code item, without markdown'),
+    })
+    expect(await call('update_review_points', { points: [{ id, itemChanges: [{ index: 3, note: 'n' }] }] })).toMatchObject({ isError: true })
+    expect(await call('update_review_points', { points: [{ id, itemChanges: [{ index: 0, note: long }] }] })).toMatchObject({
+      isError: true,
+      text: expect.stringContaining('under 25 words'),
+    })
+    expect(await service.read()).toEqual(before)
+  })
+
   it('reject invalid input without running', async () => {
     const { call } = setupService()
     const result = await call('reply_thread', { threadId: 1 })

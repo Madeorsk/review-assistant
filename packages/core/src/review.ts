@@ -87,17 +87,23 @@ export const MAX_TEXT_WORDS = 80
  * Refuses text too long to read at a glance: explanations over 40 words, notes and steps over 25, text items over 80.
  * For what the agent writes; stored reviews are not held to it.
  */
-export const checkPlainText = (point: { explanation?: string; items?: Item[] }, context: z.RefinementCtx) => {
+export const checkPlainText = (point: { explanation?: string; items?: Item[]; itemChanges?: ItemText[] }, context: z.RefinementCtx) => {
   const limit = (text: string | undefined, max: number, path: (string | number)[]) => {
     if (text !== undefined && wordCount(text) > max) context.addIssue({ code: 'custom', path, message: `keep it under ${max} words, in plain words` })
   }
   limit(point.explanation, MAX_EXPLANATION_WORDS, ['explanation'])
-  for (const [index, item] of (point.items ?? []).entries()) {
-    if (item.kind === 'text') limit(item.markdown, MAX_TEXT_WORDS, ['items', index, 'markdown'])
-    else limit(item.note, MAX_NOTE_WORDS, ['items', index, 'note'])
-    if (item.kind === 'walkthrough') for (const [step, { text }] of item.steps.entries()) limit(text, MAX_NOTE_WORDS, ['items', index, 'steps', step, 'text'])
+  for (const key of ['items', 'itemChanges'] as const) {
+    const texts: ItemText[] = point[key] ?? []
+    for (const [index, item] of texts.entries()) {
+      limit(item.markdown, MAX_TEXT_WORDS, [key, index, 'markdown'])
+      limit(item.note, MAX_NOTE_WORDS, [key, index, 'note'])
+      for (const [step, { text }] of (item.steps ?? []).entries()) limit(text, MAX_NOTE_WORDS, [key, index, 'steps', step, 'text'])
+    }
   }
 }
+
+/** The text fields of an item, or of a change to one. */
+type ItemText = { markdown?: string; note?: string; steps?: { text: string }[] }
 
 /** One concern of the change, explained through ordered items of any kind: code, diagrams, images, walkthroughs, text. */
 export const ReviewPointSchema = ReviewPointFieldsSchema.superRefine(checkSteps)
@@ -368,11 +374,44 @@ const applyChanges = <Entry extends { id: string }, Change extends { id: string 
   })
 }
 
+/** New values for some fields of item `index` of a point. Its kind stays. */
+export type ItemChange = {
+  index: number
+  title?: string
+  file?: string
+  range?: LineRange
+  note?: string
+  markdown?: string
+  svg?: string
+  path?: string
+  steps?: Step[]
+}
+
+const ITEM_SCHEMAS = { code: CodeItemSchema, diagram: DiagramItemSchema, image: ImageItemSchema, text: TextItemSchema, walkthrough: WalkthroughItemSchema }
+
+/** `items` with each change merged into its item. Throws on an unknown index, or on a field the item's kind lacks. */
+const applyItemChanges = (pointId: string, items: Item[], changes: ItemChange[]) => {
+  const next = [...items]
+  for (const { index, ...fields } of changes) {
+    const item = next[index]
+    if (!item) throw new UnknownEntryError('item', `${index} of point ${pointId}`)
+    const schema = ITEM_SCHEMAS[item.kind]
+    const defined = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
+    const foreign = Object.keys(defined).filter(key => !(key in schema.shape))
+    if (foreign.length) throw new Error(`Item ${index} of point ${pointId} is a ${item.kind} item, without ${foreign.join(', ')}`)
+    next[index] = schema.parse({ ...item, ...defined })
+  }
+  return next
+}
+
 /**
- * Updates review points after a fix. Changed items lose their check.
- * Throws `UnknownEntryError` on an unknown id, leaving the review unchanged.
+ * Updates review points after a fix: `items` replaces the whole list, then `itemChanges` patch single items. Changed items lose their check.
+ * Throws `UnknownEntryError` on an unknown id or item index, leaving the review unchanged.
  */
-export const updateReviewPoints = (review: Review, changes: { id: string; title?: string; explanation?: string; items?: Item[] }[]) => {
+export const updateReviewPoints = (
+  review: Review,
+  changes: { id: string; title?: string; explanation?: string; items?: Item[]; itemChanges?: ItemChange[] }[],
+) => {
   const byId = new Map(changes.map(change => [change.id, change]))
   for (const id of byId.keys()) {
     if (!review.points.some(point => point.id === id)) throw new UnknownEntryError('review point', id)
@@ -382,8 +421,10 @@ export const updateReviewPoints = (review: Review, changes: { id: string; title?
     points: review.points.map(point => {
       const change = byId.get(point.id)
       if (!change) return point
-      const defined = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined))
-      return carryChecks(point, { ...point, ...defined })
+      const { itemChanges, ...fields } = change
+      const defined = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined))
+      const items = applyItemChanges(point.id, change.items ?? point.items, itemChanges ?? [])
+      return carryChecks(point, { ...point, ...defined, items })
     }),
   }
 }
