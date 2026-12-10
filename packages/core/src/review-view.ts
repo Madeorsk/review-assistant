@@ -17,6 +17,12 @@ export const progress = (review: Review) => ({
   batchable: batchableThreads(review).length,
 })
 
+/** Whether every point of `review` is reviewed and every test judged. A review without points is never done. */
+export const isReviewDone = (review: Review) => {
+  const { points, tests } = progress(review)
+  return points.total > 0 && points.done === points.total && tests.done === tests.total
+}
+
 /** Paths of test files by convention: `*.test.*`, `*.spec.*`, or under a `test`, `tests`, `__tests__` or `spec` folder. */
 const TEST_FILE = /\.(test|spec)\.[^/]+$|(^|\/)(tests?|__tests__|spec)\//
 

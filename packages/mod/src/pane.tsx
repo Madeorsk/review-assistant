@@ -1,6 +1,6 @@
 import { read, update } from 'claude-code'
 import type { EngineInterface, On, RenderInput } from 'claude-code'
-import { agentTask, anchorLabel, chunkLines, isItemReviewed, linesFor, otherFiles, progress, snippetOf, type CodeLine, type DiffFile, type LineRange, type Review } from '@review-assistant/core'
+import { agentTask, anchorLabel, chunkLines, isItemReviewed, isReviewDone, linesFor, otherFiles, progress, snippetOf, type CodeLine, type DiffFile, type LineRange, type Review } from '@review-assistant/core'
 import type { PaneComposer, PaneView } from '../plugin/types/index.d.ts'
 import { codeRows } from './code-view.tsx'
 import { wakeAgent } from './bridge.ts'
@@ -32,6 +32,8 @@ type PreviewBlock = { node: JSX.Element; rows: number; isMarkdown?: boolean }
 
 /** Whether the pane already asked for its full room since it last took the keys. */
 let grownForFocus = false
+/** Whether the review shown last was done, `undefined` before one shows: a review getting done while shown is celebrated once. */
+let wasDone: boolean | undefined
 
 /** First row of the list window as last drawn: the next drawing moves it only to keep the cursor in view. */
 let listStart = 0
@@ -180,12 +182,23 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
   }
 
   const stats = progress(review)
+  const isDone = isReviewDone(review)
+  const solved = review.threads.filter(thread => thread.status === 'solved').length
+  const doneLine = `Review done. ${count('points', stats.points)} reviewed, ${count('tests', stats.tests)} judged, ${solved} threads solved.`
+  if (isDone && wasDone === false) $.ui.toast(doneLine)
+  wasDone = isDone
   const webUrl = await read($, webUrlAtom)
   const doing = await read($, activityAtom)
   const LINK_LABEL = 'Open in browser'
-  const headerRoom = bodyColumns - (webUrl ? LINK_LABEL.length + webUrl.length + 4 : 0)
+  const DONE_LABEL = '✓ Review done'
+  const headerRoom = bodyColumns - (webUrl ? LINK_LABEL.length + webUrl.length + 4 : 0) - (isDone ? DONE_LABEL.length + 2 : 0)
   const header = (
     <Box key="header" flexDirection="row" gap={2}>
+      {isDone ? (
+        <Text color="success" weight="bold">
+          {DONE_LABEL}
+        </Text>
+      ) : null}
       <Text weight="bold">{fit(`${review.branch}  ${count('points', stats.points)} · ${count('tests', stats.tests)} · batch ${stats.batchable}`, headerRoom)}</Text>
       {webUrl ? <Link href={webUrl} label={LINK_LABEL} /> : null}
       {webUrl ? <Text dimColor>{webUrl}</Text> : null}
@@ -216,7 +229,11 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
         <Text dimColor>{fit(where, bodyColumns) || ' '}</Text>
         <Text>{fit(`> ${rowLabel(cursor, others).trim()}`, bodyColumns)}</Text>
         <Text dimColor>{fit(`  ${detail.replace(/\s+/g, ' ')}`, bodyColumns)}</Text>
-        <Text dimColor>{fit('Click here or press ctrl+x tab to review: the arrows move, Enter checks.', bodyColumns)}</Text>
+        {isDone ? (
+          <Text color="success">{fit(doneLine, bodyColumns)}</Text>
+        ) : (
+          <Text dimColor>{fit('Click here or press ctrl+x tab to review: the arrows move, Enter checks.', bodyColumns)}</Text>
+        )}
       </Box>
     )
   }

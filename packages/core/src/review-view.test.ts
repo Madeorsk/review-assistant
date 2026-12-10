@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseDiff } from './diff.ts'
 import type { Review } from './review.ts'
-import { anchorLabel, chunkLines, focusTarget, isUnchangedChunk, linesFor, otherFiles, progress, rankedPoints, snippetOf, threadsFor } from './review-view.ts'
+import { anchorLabel, chunkLines, focusTarget, isReviewDone, isUnchangedChunk, linesFor, otherFiles, progress, rankedPoints, snippetOf, threadsFor } from './review-view.ts'
 
 const review: Review = {
   branch: 'feat/x',
@@ -71,6 +71,15 @@ const files = parseDiff(
 describe('review view', () => {
   it('counts reviewed points and tests, and batched comments waiting to be sent', () => {
     expect(progress(review)).toEqual({ points: { done: 1, total: 2 }, tests: { done: 1, total: 1 }, batchable: 1 })
+  })
+
+  it.each([
+    ['some point left', review, false],
+    ['every point reviewed and every test judged', { ...review, points: review.points.map(point => ({ ...point, reviewed: true })) }, true],
+    ['a test left to judge', { ...review, points: review.points.map(point => ({ ...point, reviewed: true })), tests: review.tests.map(test => ({ ...test, verdict: 'none' as const })) }, false],
+    ['no point at all', { ...review, points: [], tests: [] }, false],
+  ])('tells a review with %s done: %s', (_, candidate, done) => {
+    expect(isReviewDone(candidate)).toBe(done)
   })
 
   it('lists changed files no point shows, without test files, with their line counts', () => {

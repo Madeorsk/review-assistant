@@ -1,4 +1,4 @@
-import { progress, type Review } from '@review-assistant/core'
+import { isReviewDone, type Review } from '@review-assistant/core'
 import { useEffect, useRef, useState } from 'react'
 
 /** Delay between the last check and the scan line, while the progress bars shine. */
@@ -10,13 +10,6 @@ const SCAN_BAND = 120
 
 /** Whether the viewer asks for reduced motion. */
 export const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-/** Whether every point is reviewed and every test judged. `undefined` without a review. */
-const isReviewDone = (review: Review | undefined) => {
-  if (!review) return undefined
-  const { points, tests } = progress(review)
-  return points.total > 0 && points.done === points.total && tests.done === tests.total
-}
 
 /** Replays the CSS animation `className` on `element`, removing the class once it ends. */
 const replay = (element: Element, className: string) => {
@@ -60,7 +53,7 @@ export const sweepScan = () => {
  * While celebrating, `stage` is `shining` (the progress bars shine), then `scanning`, then `done`; straight `done` under reduced motion.
  */
 export const useFinale = (review: Review | undefined) => {
-  const isDone = isReviewDone(review)
+  const isDone = review && isReviewDone(review)
   const known = useRef<boolean>(undefined)
   const [celebrates, setCelebrates] = useState(false)
   const [stage, setStage] = useState<'shining' | 'scanning' | 'done'>('done')

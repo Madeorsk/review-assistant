@@ -125,6 +125,35 @@ describe('review pane', () => {
       await ui.unmount()
     })
 
+    test(`says the review is done once its last item is checked, with a toast summing it up, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review({ threads: [thread({ status: 'solved' })] }))
+      const toasts: string[] = []
+      on('ui.toast', (_, e) => {
+        toasts.push(e.text)
+        return { value: undefined }
+      })
+      const ui = await $.ui.mount({ ...PANE, surface })
+      expect(await ui.find({ type: 'Text', text: '✓ Review done' })).toBeUndefined()
+
+      await ui.press({ key: 'item:p1:0' })
+
+      expect(await ui.find({ type: 'Text', text: '✓ Review done' })).toBeDefined()
+      expect(toasts).toEqual(['Review done. points 1/1 reviewed, tests 1/1 judged, 1 threads solved.'])
+      await ui.unmount()
+    })
+
+    test(`shows a review already done as done when it does not hold the keys, on ${surface}`, async ($, on) => {
+      const files = fakeRepo(on)
+      files.set(REVIEW_PATH, review({ points: [point([code({ title: 'Item title', note: 'Uppercases the value' })], { reviewedItems: [0], reviewed: true })] }))
+      const ui = await $.ui.mount({ ...UNFOCUSED, surface })
+
+      const texts = (await ui.findAll({ type: 'Text' })).map(found => found.text)
+      expect(texts[0]).toBe('✓ Review done')
+      expect(texts.at(-1)).toBe('Review done. points 1/1 reviewed, tests 1/1 judged, 0 threads solved.')
+      await ui.unmount()
+    })
+
     test(`checks an item on Enter and moves to the next one left, on ${surface}`, async ($, on) => {
       const files = fakeRepo(on)
       files.set(REVIEW_PATH, review({ points: [point([code(), code({ title: 'Pin it', file: 'src/a.test.ts', note: 'Pins it' })])] }))
