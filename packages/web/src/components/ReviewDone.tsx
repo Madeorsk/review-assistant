@@ -14,8 +14,9 @@ const CountUp = ({ value, animate }: { value: number; animate: boolean }) => {
   useEffect(() => {
     if (shown === value) return
     let frame = 0
-    const start = performance.now() + COUNT_AT_MS
+    let start: number | undefined
     const step = (now: number) => {
+      start ??= now + COUNT_AT_MS
       const progress = Math.min(1, Math.max(0, (now - start) / COUNT_MS))
       setShown(Math.round(value * (1 - (1 - progress) ** 3)))
       if (progress < 1) frame = requestAnimationFrame(step)
