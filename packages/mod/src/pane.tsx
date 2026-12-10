@@ -246,7 +246,7 @@ export async function renderPane($: EngineInterface, e: RenderInput & { componen
     if (row.kind === 'point') return toggle(row.key, () => service.user.setReviewed(row.point.id, !row.point.reviewed))
     if (row.kind === 'item') return toggle(row.key, () => service.user.setItemReviewed(row.point.id, row.index, !isItemReviewed(row.point, row.index)))
     if (row.kind === 'test') return toggle(row.key, () => service.user.setVerdict(row.test.id, row.test.verdict === 'ok' ? 'none' : 'ok'))
-    if (row.kind === 'thread' && row.thread.status !== 'solved') return openComposer({ reply: row.thread.id })
+    if (row.kind === 'thread') return openComposer({ reply: row.thread.id })
     const next = rows[rows.findIndex(candidate => candidate.key === row.key) + 1]
     return next ? moveCursor(next.key) : undefined
   }

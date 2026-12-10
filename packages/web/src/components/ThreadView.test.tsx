@@ -102,18 +102,28 @@ describe('ThreadView', () => {
     expect(screen.queryByText('const b = 3')).not.toBeInTheDocument()
   })
 
-  it('expands a solved thread read-only, with its original snippet, and folds it back', async () => {
+  it('expands a solved thread with its original snippet and no actions, and folds it back', async () => {
     render(<ThreadView thread={aThread({ status: 'solved', autoApplied: true })} {...baseProps()} />)
     await userEvent.click(screen.getByRole('button', { name: /Resolved thread/ }))
     expect(screen.getByText('const b = 3')).toBeInTheDocument()
     expect(screen.getByText('Make it 2.')).toBeInTheDocument()
     expect(screen.getByText('auto-applied')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Reply')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Resolve' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Validate proposal' })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Fold' }))
     expect(screen.queryByText('Make it 2.')).not.toBeInTheDocument()
   })
+
+  it('reopens a solved thread with a reply', async () => {
+    const props = baseProps()
+    render(<ThreadView thread={aThread({ status: 'solved' })} {...props} />)
+    await userEvent.click(screen.getByRole('button', { name: /Resolved thread/ }))
+    await userEvent.type(screen.getByLabelText('Reply to reopen'), 'Not quite')
+    await userEvent.click(screen.getByRole('button', { name: 'Reopen' }))
+    expect(props.onReply).toHaveBeenCalledWith('Not quite')
+  })
+
 
   it('shows a solved test challenge with its label and no snippet', async () => {
     render(<ThreadView thread={aThread({ status: 'solved', anchor: { testId: 'x1' } })} {...baseProps()} anchor="test: b is 3" />)

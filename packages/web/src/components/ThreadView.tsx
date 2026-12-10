@@ -80,7 +80,8 @@ type ThreadProps = {
 
 /**
  * A review thread: badges, its messages as Markdown, and its actions. While the agent has to answer or fix it, an animated line says so.
- * Solved, it folds into one line with its first message; expanded, it shows the snippet it was opened on, read-only.
+ * Solved, it folds into one line with its first message.
+ * Expanded, a solved thread shows the snippet it was opened on, and a reply reopens it.
  */
 export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, onSolve }: ThreadProps) => {
   const isSolved = thread.status === 'solved'
@@ -134,7 +135,11 @@ export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, on
           </li>
         ) : null}
       </ol>
-      {isSolved ? null : (
+      {isSolved ? (
+        <footer>
+          <MessageForm label="Reply to reopen" submitLabel="Reopen" onSubmit={onReply} />
+        </footer>
+      ) : (
         <footer className="grid gap-2">
           <MessageForm label="Reply" submitLabel="Send" onSubmit={onReply} />
           <div className="flex flex-wrap gap-2">
