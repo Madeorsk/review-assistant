@@ -238,7 +238,7 @@ export const ReviewPage = () => {
   if (state.status === 'loading')
     return (
       <div role="status" className="grid h-screen place-content-center justify-items-center gap-5 text-muted-foreground">
-        <BrandLoader kind="scan-blink" className="size-16 text-primary" />
+        <BrandLoader className="size-16 text-primary" />
         Loading the review…
       </div>
     )
