@@ -47,10 +47,13 @@ export const openThread = (input: { id: string; anchor: Anchor; kind: Thread['ki
   return append(thread, 'user', input.message)
 }
 
-/** Appends a user message. The status is kept: a draft stays a draft, a validated proposal stays validated. */
+/**
+ * Appends a user message. The status is kept: a draft stays a draft, a validated proposal stays validated.
+ * On a solved thread it reopens it, open and without apply now, so the agent answers before any fix.
+ */
 export const addUserMessage = (thread: Thread, message: NewMessage) => {
-  assertOpen(thread)
-  return append(thread, 'user', message)
+  const next = append(thread, 'user', message)
+  return thread.status === 'solved' ? { ...next, status: 'open' as const, applyNow: false } : next
 }
 
 /** Appends an agent answer or question, without changing the status. Refused on a draft. */

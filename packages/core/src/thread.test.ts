@@ -133,10 +133,17 @@ describe('thread state machine', () => {
     expect(propose(validated, msg('p2')).status).toBe('proposed')
   })
 
-  it('refuses any change on a solved thread', () => {
+  it('reopens a solved thread on a user reply, awaiting the agent and not fixing it', () => {
+    const solved = agentSolve(setApplyNow(live(), true), msg('answer'))
+    const reopened = addUserMessage(solved, msg('not quite'))
+    expect(reopened).toMatchObject({ status: 'open', applyNow: false })
+    expect(reopened.messages.at(-1)).toMatchObject({ author: 'user', text: 'not quite' })
+    expect(agentTask(reopened)).toBe('answering')
+  })
+
+  it('refuses any other change on a solved thread', () => {
     const solved = solve(live())
     for (const change of [
-      () => addUserMessage(solved, msg('x')),
       () => addAgentMessage(solved, msg('x')),
       () => propose(solved, msg('x')),
       () => reopen(solved),
