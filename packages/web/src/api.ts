@@ -1,5 +1,5 @@
 import type { Anchor, DiffFile, Review, Thread } from '@review-assistant/core'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 export class ApiError extends Error {
   constructor(
@@ -67,23 +67,32 @@ export type ReviewState =
   | { status: 'ready'; review: Review; files: DiffFile[] }
 
 /**
- * The branch review, reloaded whenever the server reports a change of the review file.
- * `reload()` fetches it again at once, e.g. after an action.
+ * The branch review, reloaded whenever the server reports a change of the review file, and when its event stream reconnects.
+ * `reload()` fetches it again at once, e.g. after an action. Only the latest reload's answer is kept, whatever order answers arrive in.
  */
 export const useReview = () => {
   const [state, setState] = useState<ReviewState>({ status: 'loading' })
+  const latest = useRef(0)
   const reload = useCallback(async () => {
+    const request = ++latest.current
+    let next: ReviewState
     try {
       const { review, files } = await api.review()
-      setState({ status: 'ready', review, files })
+      next = { status: 'ready', review, files }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      setState(error instanceof ApiError && error.status === 404 ? { status: 'missing', message } : { status: 'error', message })
+      next = error instanceof ApiError && error.status === 404 ? { status: 'missing', message } : { status: 'error', message }
     }
+    if (request === latest.current) setState(next)
   }, [])
   useEffect(() => {
     void reload()
     const events = new EventSource('/api/events')
+    let hasConnected = false
+    events.addEventListener('open', () => {
+      if (hasConnected) void reload()
+      hasConnected = true
+    })
     events.addEventListener('change', () => void reload())
     return () => events.close()
   }, [reload])
