@@ -133,6 +133,25 @@ export const anchorLabel = (review: Review, anchor: Anchor) => {
 export const threadsOnItem = (review: Review, pointId: string, index: number) =>
   review.threads.filter(({ anchor }) => 'pointId' in anchor && anchor.pointId === pointId && anchor.item === index)
 
+/**
+ * The part of the review on `files` or `pointIds`: whole points showing one of the files in a code item or named by id,
+ * tests in the files, and the threads on those files, points and tests. Without either filter, the whole review.
+ */
+export const reviewSlice = (review: Review, filter: { files?: string[]; pointIds?: string[] }) => {
+  if (!filter.files && !filter.pointIds) return review
+  const files = new Set(filter.files)
+  const points = review.points.filter(
+    point => filter.pointIds?.includes(point.id) || point.items.some(item => item.kind === 'code' && files.has(item.file)),
+  )
+  const tests = review.tests.filter(test => files.has(test.file))
+  const threads = review.threads.filter(({ anchor }) => {
+    if ('testId' in anchor) return tests.some(test => test.id === anchor.testId)
+    if ('pointId' in anchor) return points.some(point => point.id === anchor.pointId)
+    return files.has(anchor.file)
+  })
+  return { branch: review.branch, base: review.base, head: review.head, revision: review.revision, points, tests, threads }
+}
+
 /** Text of the lines inside `range`, for a thread's snippet. */
 export const snippetOf = (lines: readonly CodeLine[], range: LineRange) =>
   lines

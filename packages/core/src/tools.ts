@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { checkPlainText, checkSteps, ItemSchema, LineRangeSchema, ReviewPointFieldsSchema, TestEntrySchema } from './review.ts'
 import { queueInstructions, reviewInstructions } from './prompts.ts'
+import { reviewSlice } from './review-view.ts'
 import type { ReviewService } from './service.ts'
 
 export type ToolResult = { text: string; isError?: boolean }
@@ -54,9 +55,19 @@ export const createAgentTools = (service: ReviewService) => [
     { base: z.string().optional().describe('Ref to diff against instead of the default base') },
     async ({ base }) => `${reviewInstructions}\n\n${JSON.stringify(await service.start(base), null, 2)}`,
   ),
-  tool('read_review', 'Read the review of the checked-out branch: review points, tests, non-critical files, threads, batches.', {}, async () => {
-    return (await service.read()) ?? 'No review for this branch. Run start_review first.'
-  }),
+  tool(
+    'read_review',
+    'Read the review of the checked-out branch: review points, tests, non-critical files, threads, batches. ' +
+      'With files or pointIds, only the points showing those files or named, the tests in those files, and their threads.',
+    {
+      files: z.array(z.string().min(1)).optional().describe('Repo-relative paths'),
+      pointIds: z.array(z.string().min(1)).optional(),
+    },
+    async filter => {
+      const review = await service.read()
+      return review ? reviewSlice(review, filter) : 'No review for this branch. Run start_review first.'
+    },
+  ),
   tool(
     'set_review_points',
     'Replace the ranked review points. Each is one concern: a title, a short explanation, then ordered items of any kind: ' +

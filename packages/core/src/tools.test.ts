@@ -42,6 +42,28 @@ describe('agent tools', () => {
     expect((await call('read_review')).text).toContain('Run start_review first')
   })
 
+  it('read only the points, tests and threads on the given files or points', async () => {
+    const { call, service } = setupService()
+    await call('start_review')
+    const why = { rank: 2, title: 'Why', explanation: 'e', items: [{ kind: 'text', title: 'Why', markdown: 'Because.' }] }
+    await call('set_review_points', { points: [point, why] })
+    await call('set_tests', { tests: [{ file: 'b.test.ts', range: { start: 1, end: 1 }, title: 'works' }] })
+    const { points, tests } = (await service.read())!
+    const { threadId: onCode } = await service.user.comment({ anchor, kind: 'live', text: 'a' })
+    const { threadId: onTest } = await service.user.challenge(tests[0].id, { kind: 'live', text: 'b' })
+    const { threadId: onWhy } = await service.user.comment({ anchor: { pointId: points[1].id, item: 0, title: 'Why' }, kind: 'live', text: 'c' })
+    const ids = (slice: { points: { id: string }[]; tests: { id: string }[]; threads: { id: string }[] }) => ({
+      points: slice.points.map(p => p.id),
+      tests: slice.tests.map(t => t.id),
+      threads: slice.threads.map(t => t.id),
+    })
+
+    expect(ids(JSON.parse((await call('read_review', { files: ['a.ts'] })).text))).toEqual({ points: [points[0].id], tests: [], threads: [onCode] })
+    expect(ids(JSON.parse((await call('read_review', { files: ['b.test.ts'] })).text))).toEqual({ points: [], tests: [tests[0].id], threads: [onTest] })
+    expect(ids(JSON.parse((await call('read_review', { pointIds: [points[1].id] })).text))).toEqual({ points: [points[1].id], tests: [], threads: [onWhy] })
+    expect(JSON.parse((await call('read_review')).text).threads).toHaveLength(3)
+  })
+
   it('keep the id and check of a review point set again unchanged', async () => {
     const { call, service } = setupService()
     await call('start_review')
