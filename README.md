@@ -59,6 +59,8 @@ claude plugin marketplace update review-assistant
 claude plugin update review-assistant@review-assistant
 ```
 
+Then run `/reload-plugins` in a running session, or start a new one.
+
 To install it for every session of a project, devcontainers included, put this in the project's `.claude/settings.json`:
 
 ```json
