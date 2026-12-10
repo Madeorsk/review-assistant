@@ -1,5 +1,7 @@
-import { isItemReviewed, isUnchangedChunk, type CodeItem, type DiffFile, type Item, type LineRange, type Review, type ReviewPoint as Point } from '@review-assistant/core'
+import { anchorLabel, isItemReviewed, isUnchangedChunk, threadsOnItem, type CodeItem, type DiffFile, type Item, type LineRange, type Review, type ReviewPoint as Point } from '@review-assistant/core'
+import { MessageSquarePlus } from 'lucide-react'
 import { memo, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Button } from '@/components/ui/button'
 import { scrollIntoViewSteady } from '@/lib/scroll'
 import { cn } from '@/lib/utils'
 import { api, useFileText } from '../api.ts'
@@ -9,6 +11,7 @@ import { Diagram } from './Diagram.tsx'
 import { Markdown } from './Markdown.tsx'
 import type { Navigation } from './navigation.ts'
 import { OpenInEditor } from './OpenInEditor.tsx'
+import { Composer, ThreadView } from './ThreadView.tsx'
 import { useNavigableCard } from './useNavigation.ts'
 import { Walkthrough } from './Walkthrough.tsx'
 
@@ -92,6 +95,61 @@ const ItemCard = ({ item, index, total, focused, reviewed, onCheck, subtitle, ac
   )
 }
 
+/**
+ * A text, diagram or image item card with a Comment button opening a composer, its threads under its content.
+ * Each new `commentSignal` opens the composer.
+ */
+const CommentableItemCard = ({
+  pointId,
+  review,
+  act,
+  commentSignal,
+  children,
+  ...card
+}: Omit<CardProps, 'actions'> & Pick<Shared, 'review' | 'act'> & { pointId: string; commentSignal?: number }) => {
+  const [isCommenting, setIsCommenting] = useState(false)
+  useEffect(() => {
+    if (commentSignal) setIsCommenting(true)
+  }, [commentSignal])
+  const { item, index } = card
+  return (
+    <ItemCard
+      {...card}
+      actions={
+        <Button type="button" size="sm" variant="outline" aria-expanded={isCommenting} onClick={() => setIsCommenting(open => !open)}>
+          <MessageSquarePlus data-icon="inline-start" />
+          Comment
+        </Button>
+      }
+    >
+      {children}
+      {isCommenting ? (
+        <Composer
+          rangeLabel={`item: ${item.title}`}
+          autoFocus
+          onSubmit={comment =>
+            act(async () => {
+              await api.comment({ anchor: { pointId, item: index, title: item.title }, ...comment })
+              setIsCommenting(false)
+            })
+          }
+        />
+      ) : null}
+      {threadsOnItem(review, pointId, index).map(thread => (
+        <ThreadView
+          key={thread.id}
+          thread={thread}
+          anchor={anchorLabel(review, thread.anchor)}
+          onReply={text => act(() => api.reply(thread.id, text))}
+          onValidate={() => act(() => api.validate(thread.id))}
+          onApplyNow={applyNow => act(() => api.setApplyNow(thread.id, applyNow))}
+          onSolve={() => act(() => api.solve(thread.id))}
+        />
+      ))}
+    </ItemCard>
+  )
+}
+
 /** The code item a walkthrough step runs through, its lines lit, scrolled inside its own frame. */
 const StepCode = ({ item, lines, review, files, navigation, act }: Shared & { item: CodeItem; lines?: LineRange }) => {
   const text = useFileText(item.file, review.head)
@@ -163,12 +221,12 @@ const CodeItemCard = ({
 
 /**
  * A review point: title, explanation, reviewed check, then its items in order, each a card checked on its own:
- * code limited to its lines (select lines to comment, threads under their lines), a diagram, an image, Markdown text, or a walkthrough.
+ * code limited to its lines (select lines to comment, threads under their lines), a diagram, an image or Markdown text (each with a Comment button, threads under it), or a walkthrough.
  * A walkthrough shows its diagram and player beside the code item of the current step, lighting the step's lines and its diagram's boxes.
  * The point's check (through `onCheck` when given) checks every item; the point is reviewed once all are. Items check through `onCheckItem` when given.
  * Not `focused`, it fades. A press on an item focuses that item, elsewhere the point. Focused, the header stands out, or the `focusedItem` card,
  * each scrolled into view unless focused by a press.
- * Each new `commentSignal` opens a comment on the focused code item, the first code item by default.
+ * Each new `commentSignal` opens a comment on the focused item unless a walkthrough, the first code item by default.
  * Each new `revealSignal` scrolls the focused header or card into view again.
  * While focused, Left and Right step the focused walkthrough, or the point's first one, outside code.
  */
@@ -196,7 +254,7 @@ export const ReviewPoint = memo(function ReviewPoint({
   const [walk, setWalk] = useState<{ item: number; step: number | null }>()
   const { items } = point
   const headerFocused = focused && focusedItem === undefined
-  const commentTarget = focusedItem !== undefined && items[focusedItem]?.kind === 'code' ? focusedItem : items.findIndex(item => item.kind === 'code')
+  const commentTarget = focusedItem !== undefined && items[focusedItem]?.kind !== 'walkthrough' ? focusedItem : items.findIndex(item => item.kind === 'code')
   const stepped = focusedItem !== undefined && items[focusedItem]?.kind === 'walkthrough' ? focusedItem : items.findIndex(item => item.kind === 'walkthrough')
 
   const checkItem = (index: number, checked: boolean) =>
@@ -280,25 +338,23 @@ export const ReviewPoint = memo(function ReviewPoint({
               />
             )
           }
-          if (item.kind === 'diagram') {
+          if (item.kind === 'diagram' || item.kind === 'image' || item.kind === 'text') {
             return (
-              <ItemCard key={key} {...card} item={item}>
-                <Diagram svg={item.svg} />
-              </ItemCard>
-            )
-          }
-          if (item.kind === 'image') {
-            return (
-              <ItemCard key={key} {...card} item={item}>
-                <img src={`/api/image?path=${encodeURIComponent(item.path)}`} alt={item.title} loading="lazy" className="max-h-[70vh] justify-self-start rounded-lg border" />
-              </ItemCard>
-            )
-          }
-          if (item.kind === 'text') {
-            return (
-              <ItemCard key={key} {...card} item={item}>
-                <Markdown source={item.markdown} />
-              </ItemCard>
+              <CommentableItemCard
+                key={key}
+                {...card}
+                item={item}
+                pointId={point.id}
+                review={shared.review}
+                act={shared.act}
+                commentSignal={index === commentTarget ? commentSignal : undefined}
+              >
+                {item.kind === 'diagram' ? <Diagram svg={item.svg} /> : null}
+                {item.kind === 'image' ? (
+                  <img src={`/api/image?path=${encodeURIComponent(item.path)}`} alt={item.title} loading="lazy" className="max-h-[70vh] justify-self-start rounded-lg border" />
+                ) : null}
+                {item.kind === 'text' ? <Markdown source={item.markdown} /> : null}
+              </CommentableItemCard>
             )
           }
           const step = walk?.item === index ? walk.step : null

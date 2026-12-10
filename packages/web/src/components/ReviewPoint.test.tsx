@@ -127,6 +127,27 @@ describe('ReviewPoint', () => {
     expect(within(card(1)).queryByText('Why log?')).not.toBeInTheDocument()
   })
 
+  it('comments on a text, diagram or image item, its threads showing under it', async () => {
+    const why: Item = { kind: 'text', title: 'Why', markdown: 'Because.' }
+    const thread = {
+      id: 'th1',
+      anchor: { pointId: 'p1', item: 1, title: 'Why' },
+      kind: 'live' as const,
+      status: 'open' as const,
+      applyNow: false,
+      autoApplied: false,
+      messages: [{ id: 'm1', author: 'user' as const, text: 'Too vague', at: '2026-11-28T10:00:00.000Z' }],
+    }
+    show({ ...withItems([bump, why]), review: { ...review, threads: [thread] } })
+    expect(within(card(2)).getByText('Too vague')).toBeInTheDocument()
+
+    await userEvent.click(within(card(2)).getByRole('button', { name: 'Comment' }))
+    const composer = within(card(2)).getByRole('region', { name: 'Comment on item: Why' })
+    await userEvent.type(within(composer).getByLabelText('Comment'), 'Say more')
+    await userEvent.click(within(composer).getByRole('button', { name: 'Comment' }))
+    await waitFor(() => expect(posts).toEqual([{ path: '/api/threads', body: { anchor: { pointId: 'p1', item: 1, title: 'Why' }, kind: 'live', applyNow: false, text: 'Say more' } }]))
+  })
+
   it('stays open once reviewed: explanation and items still shown', () => {
     show({ point: { ...point, reviewed: true } })
     expect(screen.getByText('The constant b changes and its caller logs it.')).toBeInTheDocument()
