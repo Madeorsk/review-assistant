@@ -11,9 +11,9 @@ import { LANGUAGES } from './CodeView.tsx'
 
 /**
  * Draws a read-only highlighted editor in place of the `<pre>` holding `code`, hidden meanwhile.
- * The language comes from the `language-*` class of `code`. Returns the cleanup, which shows the `<pre>` back.
+ * The language comes from the `language-*` class of `code`, else from the name of `file`. Returns the cleanup, which shows the `<pre>` back.
  */
-const mountCodeBlock = (code: Element, theme: CodeThemeName) => {
+const mountCodeBlock = (code: Element, theme: CodeThemeName, file: string | undefined) => {
   const pre = code.parentElement!
   const box = document.createElement('div')
   box.className = 'overflow-hidden rounded-lg border'
@@ -30,7 +30,11 @@ const mountCodeBlock = (code: Element, theme: CodeThemeName) => {
     }),
   })
   const name = [...code.classList].find(name => name.startsWith('language-'))?.slice('language-'.length)
-  const language = name ? LanguageDescription.matchLanguageName(LANGUAGES, name, true) : null
+  const language = name
+    ? LanguageDescription.matchLanguageName(LANGUAGES, name, true)
+    : file
+      ? LanguageDescription.matchFilename(LANGUAGES, file.split('/').pop() ?? file)
+      : null
   let live = true
   language?.load().then(support => live && view.dispatch({ effects: languageSlot.reconfigure(support) }))
   return () => {
@@ -41,15 +45,18 @@ const mountCodeBlock = (code: Element, theme: CodeThemeName) => {
   }
 }
 
-/** Markdown written by the agent, rendered and sanitized: no scripts, no event attributes. Fenced code shows like the code views, highlighted when its language is given. */
-export const Markdown = ({ source, className }: { source: string; className?: string }) => {
+/**
+ * Markdown written by the agent, rendered and sanitized: no scripts, no event attributes.
+ * Fenced code shows like the code views, highlighted in the language it names, else in the language of `codeFile` when given.
+ */
+export const Markdown = ({ source, className, codeFile }: { source: string; className?: string; codeFile?: string }) => {
   const html = useMemo(() => DOMPurify.sanitize(marked.parse(source, { async: false, gfm: true })), [source])
   const root = useRef<HTMLDivElement>(null)
   const settings = useCodeSettings()
   useEffect(() => {
-    const cleanups = [...root.current!.querySelectorAll('pre > code')].map(code => mountCodeBlock(code, settings.theme))
+    const cleanups = [...root.current!.querySelectorAll('pre > code')].map(code => mountCodeBlock(code, settings.theme, codeFile))
     return () => cleanups.forEach(cleanup => cleanup())
-  }, [html, settings.theme])
+  }, [html, settings.theme, codeFile])
   return (
     <div
       ref={root}

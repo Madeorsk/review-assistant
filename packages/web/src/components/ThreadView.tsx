@@ -125,7 +125,7 @@ export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, on
         {thread.messages.map(message => (
           <li key={message.id} className="grid gap-1">
             <strong className={cn('text-xs', message.author === 'agent' ? 'text-primary' : 'text-muted-foreground')}>{message.author}</strong>
-            <Markdown source={message.text} className="gap-2 text-sm" />
+            <Markdown source={message.text} className="gap-2 text-sm" codeFile={'file' in thread.anchor ? thread.anchor.file : undefined} />
           </li>
         ))}
         {task ? (

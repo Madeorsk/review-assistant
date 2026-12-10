@@ -24,6 +24,12 @@ describe('Markdown', () => {
     await waitFor(() => expect([...block.querySelectorAll('.cm-line > span')].map(span => span.textContent)).toEqual(['@@ -1 +1 @@', '-old()', '+next()']))
   })
 
+  it('highlights code naming no language in the language of the given file', async () => {
+    render(<Markdown source={'```\nconst b = 2\n```'} codeFile="src/a.ts" />)
+    const block = screen.getByRole('region', { name: 'Code block' })
+    await waitFor(() => expect(block.querySelector('.cm-line span')).toHaveTextContent('const'))
+  })
+
   it('shows the new code when the message changes', () => {
     const { rerender } = render(<Markdown source={source} />)
     rerender(<Markdown source={'```\nnext()\n```'} />)
