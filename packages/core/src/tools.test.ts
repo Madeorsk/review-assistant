@@ -105,6 +105,13 @@ describe('agent tools', () => {
     expect(thread.messages.map(m => m.author)).toEqual(['user', 'agent', 'user', 'agent', 'agent'])
   })
 
+  it('answer a write with the saved revision, not the whole review', async () => {
+    const { call, service } = setupService()
+    await call('start_review')
+    const { threadId } = await service.user.comment({ anchor, kind: 'live', text: 'why?' })
+    expect(await call('reply_thread', { threadId, text: 'Because.' })).toEqual({ text: `Saved, revision ${(await service.read())!.revision}.` })
+  })
+
   it('report a refused transition as a tool error', async () => {
     const { call, service } = setupService()
     await call('start_review')

@@ -40,6 +40,9 @@ const tool = <Shape extends z.ZodRawShape>(
   }
 }
 
+/** The reply of a write: the saved revision, never the review itself, which can weigh tens of kilobytes. */
+const saved = async (write: Promise<{ revision: number }>) => `Saved, revision ${(await write).revision}.`
+
 const threadId = z.string().describe('Id of the thread')
 const text = z.string().min(1)
 
@@ -66,19 +69,19 @@ export const createAgentTools = (service: ReviewService) => [
         }),
       ),
     },
-    ({ points }) => service.setReviewPoints(points),
+    ({ points }) => saved(service.setReviewPoints(points)),
   ),
   tool(
     'set_tests',
     'Replace the tests of the review: changed tests and existing tests covering changed code. Summary of what it pins: 10 words max, only when the title is not enough.',
     { tests: z.array(TestEntrySchema.omit({ id: true, verdict: true })) },
-    ({ tests }) => service.setTests(tests),
+    ({ tests }) => saved(service.setTests(tests)),
   ),
   tool(
     'set_non_critical_files',
     'Replace the list of changed files covered by no review point.',
     { files: z.array(z.string().min(1)) },
-    ({ files }) => service.setNonCriticalFiles(files),
+    ({ files }) => saved(service.setNonCriticalFiles(files)),
   ),
   tool(
     'list_agent_queue',
@@ -87,28 +90,28 @@ export const createAgentTools = (service: ReviewService) => [
     async () => `${queueInstructions}\n\n${JSON.stringify(await service.agentQueue(), null, 2)}`,
   ),
   tool('reply_thread', 'Answer or ask a question in a thread, without proposing a fix.', { threadId, text }, ({ threadId, text }) =>
-    service.agent.reply(threadId, text),
+    saved(service.agent.reply(threadId, text)),
   ),
   tool('propose_fix', 'Propose a fix in a thread. The user validates it before you apply it.', { threadId, text }, ({ threadId, text }) =>
-    service.agent.propose(threadId, text),
+    saved(service.agent.propose(threadId, text)),
   ),
   tool(
     'reopen_thread',
     'Withdraw a proposal, validated or not, to discuss further.',
     { threadId, text: text.optional() },
-    ({ threadId, text }) => service.agent.reopen(threadId, text),
+    ({ threadId, text }) => saved(service.agent.reopen(threadId, text)),
   ),
   tool(
     'solve_thread',
     'Close a thread: after its fix is committed, or as an answered question.',
     { threadId, text: text.optional() },
-    ({ threadId, text }) => service.agent.solve(threadId, text),
+    ({ threadId, text }) => saved(service.agent.solve(threadId, text)),
   ),
   tool(
     'auto_apply_thread',
     'Close a thread whose trivial fix you applied and committed without validation. Flags it auto-applied.',
     { threadId, text },
-    ({ threadId, text }) => service.agent.autoApply(threadId, text),
+    ({ threadId, text }) => saved(service.agent.autoApply(threadId, text)),
   ),
   tool(
     'update_review_points',
@@ -128,7 +131,7 @@ export const createAgentTools = (service: ReviewService) => [
           }),
       ),
     },
-    ({ points }) => service.agent.updateReviewPoints(points),
+    ({ points }) => saved(service.agent.updateReviewPoints(points)),
   ),
   tool(
     'update_tests',
@@ -138,6 +141,6 @@ export const createAgentTools = (service: ReviewService) => [
         z.object({ id: z.string(), range: LineRangeSchema.optional(), title: z.string().min(1).optional(), summary: TestEntrySchema.shape.summary }),
       ),
     },
-    ({ tests }) => service.agent.updateTests(tests),
+    ({ tests }) => saved(service.agent.updateTests(tests)),
   ),
 ]
