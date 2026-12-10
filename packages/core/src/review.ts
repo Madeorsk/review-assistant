@@ -133,7 +133,7 @@ export const LineAnchorSchema = z.object({
 /** A thread anchored on a test of the review, opened by challenging it. */
 export const TestAnchorSchema = z.object({ testId: z.string().min(1) })
 
-/** A thread anchored on a whole text, diagram or image item of a review point. `title` is the item's title when the thread was opened. */
+/** A thread anchored on a whole text, diagram, image or walkthrough item of a review point. `title` names the item, and the step played, when the thread was opened. */
 export const ItemAnchorSchema = z.object({ pointId: z.string().min(1), item: z.int().min(0), title: z.string().min(1) })
 
 export const AnchorSchema = z.union([LineAnchorSchema, TestAnchorSchema, ItemAnchorSchema])

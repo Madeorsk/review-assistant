@@ -42,7 +42,7 @@ export const queueInstructions = [
   'Handle each thread of the queue. Batched comments reach you all at once when the user submits their batch.',
   '- Read the thread and the code it anchors. Answer or ask with reply_thread, or propose a fix with propose_fix.',
   '- A thread on a challenged test questions the test itself: read it with read_review, then answer or propose a better test.',
-  '- A thread anchored on a point item (pointId, item) questions that text, diagram or image: read it with read_review, then answer, or fix the item with update_review_points.',
+  '- A thread anchored on a point item (pointId, item) questions that text, diagram, image or walkthrough (its title may name a step): read it with read_review, then answer, or fix the item with update_review_points.',
   '- A thread that is validated, or flagged apply now: apply the fix, commit it alone, then solve_thread naming the commit.',
   '  Line ranges follow each commit on their own; items and tests whose lines changed lose their check.',
   '  After the commit, read_review with the changed files. Only if the fix made an item or test wrong (note, title, a range to grow or shrink),',

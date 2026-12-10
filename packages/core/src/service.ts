@@ -171,7 +171,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     const point = review.points.find(candidate => candidate.id === pointId)
     if (!point) throw new UnknownEntryError('review point', pointId)
     const kind = point.items[index]?.kind
-    if (kind !== 'text' && kind !== 'diagram' && kind !== 'image') throw new UnknownEntryError('item', `${pointId}/${index}`)
+    if (kind === undefined || kind === 'code') throw new UnknownEntryError('item', `${pointId}/${index}`)
   }
 
   const findAnchor = (review: Review, anchor: Anchor) => {

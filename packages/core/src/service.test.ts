@@ -106,7 +106,7 @@ describe('review service user actions', () => {
     await expect(service.user.setItemReviewed(id, 2, true)).rejects.toBeInstanceOf(UnknownEntryError)
   })
 
-  it('opens a thread on a text, diagram or image item, and refuses a code item or a missing one', async () => {
+  it('opens a thread on a text, diagram, image or walkthrough item, and refuses a code item or a missing one', async () => {
     const { service } = setupService()
     await service.start()
     await service.setReviewPoints([
@@ -117,21 +117,27 @@ describe('review service user actions', () => {
         items: [
           { kind: 'code', title: 'One', file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' },
           { kind: 'text', title: 'Why', markdown: 'Because.' },
+          { kind: 'walkthrough', title: 'Run', steps: [{ text: 's', item: 0, lines: { start: 1, end: 1 } }] },
         ],
       },
     ])
     const [{ id: pointId }] = (await service.read())!.points
     const itemAnchor = { pointId, item: 1, title: 'Why' }
-    const { review } = await service.user.comment({ anchor: itemAnchor, kind: 'live', text: 'Unclear' })
-    expect(review.threads).toEqual([expect.objectContaining({ anchor: itemAnchor, status: 'open' })])
+    const walkthroughAnchor = { pointId, item: 2, title: 'Run, step 1' }
+    await service.user.comment({ anchor: itemAnchor, kind: 'live', text: 'Unclear' })
+    const { review } = await service.user.comment({ anchor: walkthroughAnchor, kind: 'live', text: 'Why here?' })
+    expect(review.threads).toEqual([
+      expect.objectContaining({ anchor: itemAnchor, status: 'open' }),
+      expect.objectContaining({ anchor: walkthroughAnchor, status: 'open' }),
+    ])
     for (const anchor of [
       { pointId, item: 0, title: 'One' },
-      { pointId, item: 2, title: 'Gone' },
+      { pointId, item: 3, title: 'Gone' },
       { pointId: 'nope', item: 1, title: 'Why' },
     ]) {
       await expect(service.user.comment({ anchor, kind: 'live', text: 'x' })).rejects.toBeInstanceOf(UnknownEntryError)
     }
-    expect((await service.read())!.threads).toHaveLength(1)
+    expect((await service.read())!.threads).toHaveLength(2)
   })
 
   it('refuses to check an unknown point', async () => {
