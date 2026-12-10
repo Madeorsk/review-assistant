@@ -237,6 +237,27 @@ describe('ReviewPoint', () => {
       expect(screen.getByText('2 steps')).toBeInTheDocument()
     })
 
+    it('takes a comment naming the step played, or the whole walkthrough before any', async () => {
+      show(withItems([bump, log, walkthrough]))
+      const comment = async (text: string) => {
+        await userEvent.click(within(card(3)).getByRole('button', { name: 'Comment' }))
+        const composer = within(card(3)).getByRole('region', { name: /^Comment on item: One run/ })
+        await userEvent.type(within(composer).getByLabelText('Comment'), text)
+        await userEvent.click(within(composer).getByRole('button', { name: 'Comment' }))
+      }
+      await comment('Why this order?')
+      await waitFor(() => expect(posts).toHaveLength(1))
+      await userEvent.click(screen.getByRole('button', { name: 'Next step' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Next step' }))
+      await comment('Where is it logged?')
+      await waitFor(() =>
+        expect(posts.map(post => (post.body as { anchor: unknown }).anchor)).toEqual([
+          { pointId: 'p1', item: 2, title: 'One run' },
+          { pointId: 'p1', item: 2, title: 'One run, step 2' },
+        ]),
+      )
+    })
+
     it('plays the steps one after the other and stops on the last', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true })
       try {

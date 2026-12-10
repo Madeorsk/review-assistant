@@ -96,22 +96,24 @@ const ItemCard = ({ item, index, total, focused, reviewed, onCheck, subtitle, ac
 }
 
 /**
- * A text, diagram or image item card with a Comment button opening a composer, its threads under its content.
- * Each new `commentSignal` opens the composer.
+ * A text, diagram, image or walkthrough item card with a Comment button opening a composer, its threads under its content.
+ * A comment names the item by `anchorTitle`, its title by default. Each new `commentSignal` opens the composer.
  */
 const CommentableItemCard = ({
   pointId,
   review,
   act,
   commentSignal,
+  anchorTitle,
   children,
   ...card
-}: Omit<CardProps, 'actions'> & Pick<Shared, 'review' | 'act'> & { pointId: string; commentSignal?: number }) => {
+}: Omit<CardProps, 'actions'> & Pick<Shared, 'review' | 'act'> & { pointId: string; commentSignal?: number; anchorTitle?: string }) => {
   const [isCommenting, setIsCommenting] = useState(false)
   useEffect(() => {
     if (commentSignal) setIsCommenting(true)
   }, [commentSignal])
   const { item, index } = card
+  const title = anchorTitle ?? item.title
   return (
     <ItemCard
       {...card}
@@ -125,11 +127,11 @@ const CommentableItemCard = ({
       {children}
       {isCommenting ? (
         <Composer
-          rangeLabel={`item: ${item.title}`}
+          rangeLabel={`item: ${title}`}
           autoFocus
           onSubmit={comment =>
             act(async () => {
-              await api.comment({ anchor: { pointId, item: index, title: item.title }, ...comment })
+              await api.comment({ anchor: { pointId, item: index, title }, ...comment })
               setIsCommenting(false)
             })
           }
@@ -221,12 +223,12 @@ const CodeItemCard = ({
 
 /**
  * A review point: title, explanation, reviewed check, then its items in order, each a card checked on its own:
- * code limited to its lines (select lines to comment, threads under their lines), a diagram, an image or Markdown text (each with a Comment button, threads under it), or a walkthrough.
+ * code limited to its lines (select lines to comment, threads under their lines), or a diagram, an image, Markdown text or a walkthrough (each with a Comment button, threads under it).
  * A walkthrough shows its diagram and player beside the code item of the current step, lighting the step's lines and its diagram's boxes.
  * The point's check (through `onCheck` when given) checks every item; the point is reviewed once all are. Items check through `onCheckItem` when given.
  * Not `focused`, it fades. A press on an item focuses that item, elsewhere the point. Focused, the header stands out, or the `focusedItem` card,
  * each scrolled into view unless focused by a press.
- * Each new `commentSignal` opens a comment on the focused item unless a walkthrough, the first code item by default.
+ * Each new `commentSignal` opens a comment on the focused item, the first code item by default. A comment on a walkthrough names the step played.
  * Each new `revealSignal` scrolls the focused header or card into view again.
  * While focused, Left and Right step the focused walkthrough, or the point's first one, outside code.
  */
@@ -254,7 +256,7 @@ export const ReviewPoint = memo(function ReviewPoint({
   const [walk, setWalk] = useState<{ item: number; step: number | null }>()
   const { items } = point
   const headerFocused = focused && focusedItem === undefined
-  const commentTarget = focusedItem !== undefined && items[focusedItem]?.kind !== 'walkthrough' ? focusedItem : items.findIndex(item => item.kind === 'code')
+  const commentTarget = focusedItem ?? items.findIndex(item => item.kind === 'code')
   const stepped = focusedItem !== undefined && items[focusedItem]?.kind === 'walkthrough' ? focusedItem : items.findIndex(item => item.kind === 'walkthrough')
 
   const checkItem = (index: number, checked: boolean) =>
@@ -362,7 +364,16 @@ export const ReviewPoint = memo(function ReviewPoint({
           const codeIndex = (current ?? item.steps[0]).item
           const code = items[codeIndex]
           return (
-            <ItemCard key={key} {...card} item={item}>
+            <CommentableItemCard
+              key={key}
+              {...card}
+              item={item}
+              pointId={point.id}
+              review={shared.review}
+              act={shared.act}
+              commentSignal={index === commentTarget ? commentSignal : undefined}
+              anchorTitle={step === null ? undefined : `${item.title}, step ${step + 1}`}
+            >
               <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
                 <div className="grid content-start gap-4 self-start lg:sticky lg:top-6">
                   {item.svg ? <Diagram svg={item.svg} nodes={current?.nodes} edges={current?.edges} /> : null}
@@ -370,7 +381,7 @@ export const ReviewPoint = memo(function ReviewPoint({
                 </div>
                 {code?.kind === 'code' ? <StepCode key={codeIndex} {...shared} item={code} lines={current?.lines} /> : null}
               </div>
-            </ItemCard>
+            </CommentableItemCard>
           )
         })}
       </div>
