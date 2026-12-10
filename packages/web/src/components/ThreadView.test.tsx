@@ -124,6 +124,23 @@ describe('ThreadView', () => {
     expect(props.onReply).toHaveBeenCalledWith('Not quite')
   })
 
+  it('stays open with its answer when the agent solves it while shown', () => {
+    const props = baseProps()
+    const { rerender } = render(<ThreadView thread={aThread({ status: 'open' })} {...props} />)
+    rerender(<ThreadView thread={aThread({ status: 'solved' })} {...props} />)
+    expect(screen.getByText('Make it 2.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Reply to reopen')).toBeInTheDocument()
+  })
+
+  it('folds once resolved by the user', async () => {
+    const props = baseProps()
+    const { rerender } = render(<ThreadView thread={aThread({ status: 'open' })} {...props} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Resolve' }))
+    rerender(<ThreadView thread={aThread({ status: 'solved' })} {...props} />)
+    expect(screen.getByRole('button', { name: 'Resolved thread on src/a.ts:2-3' })).toBeInTheDocument()
+    expect(screen.queryByText('Make it 2.')).not.toBeInTheDocument()
+  })
+
 
   it('shows a solved test challenge with its label and no snippet', async () => {
     render(<ThreadView thread={aThread({ status: 'solved', anchor: { testId: 'x1' } })} {...baseProps()} anchor="test: b is 3" />)

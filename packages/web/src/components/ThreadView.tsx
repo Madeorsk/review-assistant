@@ -80,13 +80,13 @@ type ThreadProps = {
 
 /**
  * A review thread: badges, its messages as Markdown, and its actions. While the agent has to answer or fix it, an animated line says so.
- * Solved, it folds into one line with its first message.
+ * Solved, it shows folded into one line with its first message, unless the agent solved it while shown; resolving it folds it.
  * Expanded, a solved thread shows the snippet it was opened on, and a reply reopens it.
  */
 export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, onSolve }: ThreadProps) => {
   const isSolved = thread.status === 'solved'
   const task = agentTask(thread)
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(!isSolved)
   if (isSolved && !expanded) {
     return (
       <button
@@ -153,7 +153,15 @@ export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, on
                 {thread.applyNow ? 'Wait for validation' : 'Apply now'}
               </Button>
             ) : null}
-            <Button type="button" size="sm" variant="ghost" onClick={onSolve}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setExpanded(false)
+                onSolve()
+              }}
+            >
               {thread.status === 'draft' ? 'Discard' : 'Resolve'}
             </Button>
           </div>
