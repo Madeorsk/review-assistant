@@ -10,6 +10,7 @@ const DEFAULT_PORT = 7357
 const root = await createGitReader(nodeProcess(process.cwd())).repoRoot()
 const web = await startHttpServer(createNodeService(process.cwd()), {
   port: Number(process.env.REVIEW_ASSISTANT_PORT) || DEFAULT_PORT,
+  host: process.env.REVIEW_ASSISTANT_HOST || undefined,
   webRoot: fileURLToPath(new URL('./web/', import.meta.url)),
   lsp: { cwd: root, command: await findTypeScriptServer(root) },
   editor: process.env.REVIEW_ASSISTANT_EDITOR || undefined,

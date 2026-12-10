@@ -15,14 +15,14 @@ afterEach(async () => {
 
 const anchor = { file: 'a.ts', range: { start: 1, end: 1 }, snippet: 'two' }
 
-const setup = async (options: { webRoot?: string; port?: number; editor?: string; workspace?: boolean } = {}) => {
+const setup = async (options: { webRoot?: string; port?: number; host?: string; editor?: string; workspace?: boolean } = {}) => {
   const repo = createGitRepo()
   repo.commit({ 'a.ts': 'one\n' })
   repo.git('switch', '-q', '-c', 'feat/x')
   repo.commit({ 'a.ts': 'two\n' })
   const service = createNodeService(repo.dir)
   const lsp = options.workspace || options.editor ? { cwd: repo.dir, command: undefined } : undefined
-  const web = await startHttpServer(service, { port: options.port ?? 0, webRoot: options.webRoot, lsp, editor: options.editor })
+  const web = await startHttpServer(service, { port: options.port ?? 0, host: options.host, webRoot: options.webRoot, lsp, editor: options.editor })
   closers.push(web.close)
   const call = async (path: string, init?: { method?: string; body?: unknown }) => {
     const response = await fetch(new URL(path, web.url), {
@@ -260,7 +260,14 @@ describe('cross-site protection', () => {
       request.end(options.body)
     })
 
-  it.each(['localhost', '127.0.0.1'])('accepts the %s host on the server port', async name => {
+  it('serves on the configured host, its URL naming it', async () => {
+    const { web, call, service } = await setup({ host: 'localhost' })
+    await service.start()
+    expect(new URL(web.url).hostname).toBe('localhost')
+    expect((await call('/api/review')).status).toBe(200)
+  })
+
+  it.each(['localhost', '127.0.0.1', '192.168.1.20', '[::1]'])('accepts the %s host on the server port', async name => {
     const { web, service } = await setup()
     await service.start()
     const port = new URL(web.url).port

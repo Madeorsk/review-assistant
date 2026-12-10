@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, isAbsolute, join, normalize } from 'node:path'
 import { z } from 'zod'
 import { AnchorSchema, ReviewNotFoundError, type ReviewService } from '@review-assistant/core'
-import { isLocalHost } from './host.ts'
+import { DEFAULT_HOST, isAllowedHost, urlHost } from './host.ts'
 import { attachLspRelay } from './lsp.ts'
 
 const CHANGE_POLL_MS = 1000
@@ -105,7 +105,8 @@ export const editorCommand = (template: string, file: string, line: number) =>
     .split(/\s+/)
     .map(arg => arg.replaceAll('{file}', file).replaceAll('{line}', String(line)))
 
-export const createHttpHandler = (service: ReviewService, options: { webRoot?: string; workspace?: WorkspaceOptions } = {}) => {
+/** Answers the API and web UI requests. `host` is the one name besides localhost and IP addresses that the `Host` header may hold. */
+export const createHttpHandler = (service: ReviewService, options: { webRoot?: string; workspace?: WorkspaceOptions; host?: string } = {}) => {
   const listeners = new Set<ServerResponse>()
   let lastChange: string | undefined
   const timer = setInterval(async () => {
@@ -222,7 +223,7 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const url = new URL(request.url ?? '/', 'http://localhost')
     try {
-      if (!isLocalHost(request)) throw new HttpError(403, 'Host not allowed')
+      if (!isAllowedHost(request, options.host ?? DEFAULT_HOST)) throw new HttpError(403, 'Host not allowed')
       if (request.method !== 'GET' && request.method !== 'HEAD' && !isJson(request)) throw new HttpError(415, 'Writes need Content-Type: application/json')
       if (url.pathname.startsWith('/api/')) await api(request, response, url)
       else await asset(response, url.pathname)
@@ -242,23 +243,24 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
 }
 
 /**
- * Serves the web UI on 127.0.0.1, from `port` or the next free one among the following 20.
+ * Serves the web UI on `host` (default 127.0.0.1), from `port` or the next free one among the following 20.
  * With `lsp`, also relays WebSocket `/lsp` to the language server `lsp.command` started in `lsp.cwd`, the repo root; see `attachLspRelay`.
  * `editor` is the command `POST /api/open` runs; see `editorCommand`.
- * Resolves the URL and a `close()` stopping everything.
+ * Resolves the URL, on 127.0.0.1 when `host` is a wildcard such as 0.0.0.0, and a `close()` stopping everything.
  */
 export const startHttpServer = async (
   service: ReviewService,
-  options: { port: number; webRoot?: string; lsp?: { cwd: string; command: string[] | undefined }; editor?: string },
+  options: { port: number; host?: string; webRoot?: string; lsp?: { cwd: string; command: string[] | undefined }; editor?: string },
 ) => {
+  const host = options.host || DEFAULT_HOST
   const workspace = options.lsp && { root: options.lsp.cwd, navigation: !!options.lsp.command, editor: options.editor }
-  const handler = createHttpHandler(service, { webRoot: options.webRoot, workspace })
+  const handler = createHttpHandler(service, { webRoot: options.webRoot, workspace, host })
   const server = createServer((request, response) => void handler.handle(request, response))
-  const relay = options.lsp && attachLspRelay(server, options.lsp)
+  const relay = options.lsp && attachLspRelay(server, { ...options.lsp, host })
   const listen = (port: number) =>
     new Promise<number>((resolve, reject) => {
       server.once('error', reject)
-      server.listen(port, '127.0.0.1', () => {
+      server.listen(port, host, () => {
         server.off('error', reject)
         const address = server.address()
         resolve(typeof address === 'object' && address ? address.port : port)
@@ -273,7 +275,7 @@ export const startHttpServer = async (
     }
   }
   return {
-    url: `http://127.0.0.1:${port}/`,
+    url: `http://${urlHost(host)}:${port}/`,
     close: () =>
       new Promise<void>(resolve => {
         handler.close()

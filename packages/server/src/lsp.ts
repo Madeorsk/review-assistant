@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import type { Server } from 'node:http'
 import { join } from 'node:path'
 import { WebSocketServer } from 'ws'
-import { isLocalHost } from './host.ts'
+import { DEFAULT_HOST, isAllowedHost } from './host.ts'
 
 const MIN_TYPESCRIPT_MAJOR = 7
 const HEADER_END = '\r\n\r\n'
@@ -54,14 +54,14 @@ export const frame = (body: string) => `Content-Length: ${Buffer.byteLength(body
  * Serves WebSocket `/lsp` on `server`: each connection gets its own language server process started from `command`
  * in `cwd`, killed when the socket closes, and closing the socket when it exits.
  * Each WebSocket message is one JSON-RPC message body, both ways.
- * Upgrades from a host other than 127.0.0.1 or localhost are refused with 403, and with 404 when `command` is undefined.
+ * Upgrades whose `Host` header is not localhost, an IP address or `host` are refused with 403, and with 404 when `command` is undefined.
  */
-export const attachLspRelay = (server: Server, options: { cwd: string; command: string[] | undefined }) => {
+export const attachLspRelay = (server: Server, options: { cwd: string; command: string[] | undefined; host?: string }) => {
   const sockets = new WebSocketServer({ noServer: true })
   server.on('upgrade', (request, socket, head) => {
     const refuse = (status: string) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`)
     if (new URL(request.url ?? '/', 'http://localhost').pathname !== '/lsp') return refuse('404 Not Found')
-    if (!isLocalHost(request)) return refuse('403 Forbidden')
+    if (!isAllowedHost(request, options.host ?? DEFAULT_HOST)) return refuse('403 Forbidden')
     if (!options.command) return refuse('404 Not Found')
     sockets.handleUpgrade(request, socket, head, ws => sockets.emit('connection', ws))
   })
