@@ -47,12 +47,23 @@ const LINE_HEIGHT = 1.6
 /** How far from the screen an editor gets created; further away, it is dropped for a placeholder of its height. */
 const NEAR_MARGIN = '1500px 0px'
 
-/** Whether `element` is within about two screens of the viewport. Always true where the browser cannot tell. */
+/** The closest ancestor of `element` that scrolls vertically, `null` when the page itself scrolls. */
+const scrollParent = (element: HTMLElement) => {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) return parent
+  }
+  return null
+}
+
+/**
+ * Whether `element` is within about two screens of what its scrolling ancestor shows. Always true where the browser cannot tell.
+ * The margin only reaches past the observer's root, so the root is that ancestor, not the viewport.
+ */
 const useNearViewport = (element: RefObject<HTMLElement | null>) => {
   const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined')
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined' || !element.current) return
-    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: NEAR_MARGIN })
+    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { root: scrollParent(element.current), rootMargin: NEAR_MARGIN })
     observer.observe(element.current)
     return () => observer.disconnect()
   }, [])

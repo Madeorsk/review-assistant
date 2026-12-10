@@ -3,7 +3,7 @@ import { EditorView } from '@codemirror/view'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { diffMarks } from './code-extensions.ts'
 import { CodeSettings } from './CodeSettings.tsx'
 import { CodeView, type CodeBlock } from './CodeView.tsx'
@@ -189,5 +189,31 @@ describe('ranges past the end of the file', () => {
     unmount()
     render(<Harness range={{ start: 30, end: 40 }} />)
     expect(lineTexts()).toHaveLength(12)
+  })
+})
+
+describe('CodeView far from the screen', () => {
+  it('measures its distance from what its scrolling ancestor shows, so code a little off screen is drawn ahead', () => {
+    const roots: (Element | Document | null | undefined)[] = []
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(_: unknown, options?: IntersectionObserverInit) {
+          roots.push(options?.root)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    try {
+      render(
+        <main style={{ overflowY: 'auto' }}>
+          <CodeView path="a.ts" text={text} hunks={file.hunks} onSelectionChange={() => undefined} />
+        </main>,
+      )
+      expect(roots).toEqual([screen.getByRole('main')])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
