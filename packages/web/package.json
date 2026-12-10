@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
+    "@codemirror/lang-php": "6.0.2",
     "@codemirror/language": "6.13.1",
     "@codemirror/language-data": "6.5.2",
     "@codemirror/lsp-client": "6.3.1",

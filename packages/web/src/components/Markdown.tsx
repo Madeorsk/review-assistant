@@ -9,6 +9,9 @@ import { codeViewTheme } from './code-extensions.ts'
 import { CODE_THEMES, useCodeSettings, type CodeThemeName } from './code-settings.ts'
 import { LANGUAGES } from './CodeView.tsx'
 
+/** PHP read from its first line, for code with no `<?php` tag: the default PHP grammar reads plain HTML until that tag. */
+const PLAIN_PHP = LanguageDescription.of({ name: 'PHP', load: () => import('@codemirror/lang-php').then(({ php }) => php({ plain: true })) })
+
 /**
  * Draws a read-only highlighted editor in place of the `<pre>` holding `code`, hidden meanwhile.
  * The language comes from the `language-*` class of `code`, else from the name of `file`. Returns the cleanup, which shows the `<pre>` back.
@@ -22,19 +25,21 @@ const mountCodeBlock = (code: Element, theme: CodeThemeName, file: string | unde
   pre.before(box)
   pre.hidden = true
   const languageSlot = new Compartment()
+  const doc = code.textContent?.replace(/\n$/, '') ?? ''
   const view = new EditorView({
     parent: box,
     state: EditorState.create({
-      doc: code.textContent?.replace(/\n$/, '') ?? '',
+      doc,
       extensions: [EditorView.lineWrapping, EditorState.readOnly.of(true), EditorView.editable.of(false), languageSlot.of([]), CODE_THEMES[theme], codeViewTheme],
     }),
   })
   const name = [...code.classList].find(name => name.startsWith('language-'))?.slice('language-'.length)
-  const language = name
+  const named = name
     ? LanguageDescription.matchLanguageName(LANGUAGES, name, true)
     : file
       ? LanguageDescription.matchFilename(LANGUAGES, file.split('/').pop() ?? file)
       : null
+  const language = named?.name === 'PHP' && !doc.includes('<?') ? PLAIN_PHP : named
   let live = true
   language?.load().then(support => live && view.dispatch({ effects: languageSlot.reconfigure(support) }))
   return () => {

@@ -30,6 +30,15 @@ describe('Markdown', () => {
     await waitFor(() => expect(block.querySelector('.cm-line span')).toHaveTextContent('const'))
   })
 
+  it.each([
+    ['named php', '```php\nreturn $b;\n```', undefined],
+    ['of a PHP file', '```\nreturn $b;\n```', 'src/A.php'],
+  ])('highlights PHP code %s that has no opening tag', async (_, markdown, codeFile) => {
+    render(<Markdown source={markdown} codeFile={codeFile} />)
+    const block = screen.getByRole('region', { name: 'Code block' })
+    await waitFor(() => expect(block.querySelector('.cm-line span')).toHaveTextContent('return'))
+  })
+
   it('shows the new code when the message changes', () => {
     const { rerender } = render(<Markdown source={source} />)
     rerender(<Markdown source={'```\nnext()\n```'} />)
