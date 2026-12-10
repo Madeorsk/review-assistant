@@ -94,7 +94,8 @@ const send = (response: ServerResponse, status: number, body: unknown) => {
 export type WorkspaceOptions = {
   /** Absolute path of the repo root. */
   root: string
-  navigation: boolean
+  /** Languages with a language server for code navigation, e.g. `['typescript', 'php']`. */
+  navigation: string[]
   /** Editor command, `{file}` and `{line}` replaced in each space-separated argument. No quoting. */
   editor?: string
 }
@@ -168,7 +169,7 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
     }
     if (route === 'GET /api/workspace') {
       const workspace = options.workspace
-      return send(response, 200, { root: workspace?.root ?? null, navigation: !!workspace?.navigation, openInEditor: !!workspace?.editor })
+      return send(response, 200, { root: workspace?.root ?? null, navigation: workspace?.navigation ?? [], openInEditor: !!workspace?.editor })
     }
     if (route === 'POST /api/open') {
       const { file, line } = parse(OpenBody, await readJson(request))
@@ -259,16 +260,16 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
 
 /**
  * Serves the web UI on `host` (default 127.0.0.1), from `port` or the next free one among the following 20.
- * With `lsp`, also relays WebSocket `/lsp` to the language server `lsp.command` started in `lsp.cwd`, the repo root; see `attachLspRelay`.
+ * With `lsp`, also relays WebSocket `/lsp/<language>` to the language servers `lsp.servers` started in `lsp.cwd`, the repo root; see `attachLspRelay`.
  * `editor` is the command `POST /api/open` runs; see `editorCommand`.
  * Resolves the URL, on 127.0.0.1 when `host` is a wildcard such as 0.0.0.0, and a `close()` stopping everything.
  */
 export const startHttpServer = async (
   service: ReviewService,
-  options: { port: number; host?: string; webRoot?: string; lsp?: { cwd: string; command: string[] | undefined }; editor?: string },
+  options: { port: number; host?: string; webRoot?: string; lsp?: { cwd: string; servers: Record<string, string[]> }; editor?: string },
 ) => {
   const host = options.host || DEFAULT_HOST
-  const workspace = options.lsp && { root: options.lsp.cwd, navigation: !!options.lsp.command, editor: options.editor }
+  const workspace = options.lsp && { root: options.lsp.cwd, navigation: Object.keys(options.lsp.servers), editor: options.editor }
   const handler = createHttpHandler(service, { webRoot: options.webRoot, workspace, host })
   const server = createServer((request, response) => void handler.handle(request, response))
   const relay = options.lsp && attachLspRelay(server, { ...options.lsp, host })

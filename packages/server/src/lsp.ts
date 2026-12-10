@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { access, constants, readFile } from 'node:fs/promises'
 import type { Server } from 'node:http'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { DEFAULT_HOST, isAllowedHost } from './host.ts'
 
@@ -19,6 +19,27 @@ export const findTypeScriptServer = async (root: string) => {
   const major = Number(String(JSON.parse(manifest).version).split('.')[0])
   if (!(major >= MIN_TYPESCRIPT_MAJOR)) return undefined
   return [process.execPath, join(packageDir, 'bin', 'tsc'), '--lsp', '--stdio']
+}
+
+/**
+ * Command running Intelephense, `intelephense --stdio`, from the reviewed repo's `node_modules/.bin`, else from a directory of `searchPath`.
+ * `undefined` when neither has it.
+ */
+export const findPhpServer = async (root: string, searchPath = process.env.PATH ?? '') => {
+  for (const dir of [join(root, 'node_modules', '.bin'), ...searchPath.split(delimiter).filter(Boolean)]) {
+    const executable = join(dir, 'intelephense')
+    if (await access(executable, constants.X_OK).then(() => true, () => false)) return [executable, '--stdio']
+  }
+  return undefined
+}
+
+/** Commands of the language servers found for the repo at `root`, by language: `typescript`, `php`. */
+export const findLanguageServers = async (root: string) => {
+  const [typescript, php] = await Promise.all([findTypeScriptServer(root), findPhpServer(root)])
+  const servers: Record<string, string[]> = {}
+  if (typescript) servers.typescript = typescript
+  if (php) servers.php = php
+  return servers
 }
 
 /**
@@ -51,23 +72,25 @@ export const createFrameReader = (onMessage: (body: string) => void) => {
 export const frame = (body: string) => `Content-Length: ${Buffer.byteLength(body)}${HEADER_END}${body}`
 
 /**
- * Serves WebSocket `/lsp` on `server`: each connection gets its own language server process started from `command`
- * in `cwd`, killed when the socket closes, and closing the socket when it exits.
+ * Serves WebSocket `/lsp/<language>` on `server`: each connection gets its own process of the language server `servers[language]`,
+ * started in `cwd`, killed when the socket closes, and closing the socket when it exits.
  * Each WebSocket message is one JSON-RPC message body, both ways.
- * Upgrades whose `Host` header is not localhost, an IP address or `host` are refused with 403, and with 404 when `command` is undefined.
+ * Upgrades whose `Host` header is not localhost, an IP address or `host` are refused with 403, and with 404 for a language with no server.
  */
-export const attachLspRelay = (server: Server, options: { cwd: string; command: string[] | undefined; host?: string }) => {
+export const attachLspRelay = (server: Server, options: { cwd: string; servers: Record<string, string[]>; host?: string }) => {
   const sockets = new WebSocketServer({ noServer: true })
   server.on('upgrade', (request, socket, head) => {
     const refuse = (status: string) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`)
-    if (new URL(request.url ?? '/', 'http://localhost').pathname !== '/lsp') return refuse('404 Not Found')
+    const language = /^\/lsp\/([a-z]+)$/.exec(new URL(request.url ?? '/', 'http://localhost').pathname)?.[1]
+    if (!language) return refuse('404 Not Found')
     if (!isAllowedHost(request, options.host ?? DEFAULT_HOST)) return refuse('403 Forbidden')
-    if (!options.command) return refuse('404 Not Found')
-    sockets.handleUpgrade(request, socket, head, ws => sockets.emit('connection', ws))
+    const command = Object.hasOwn(options.servers, language) ? options.servers[language] : undefined
+    if (!command) return refuse('404 Not Found')
+    sockets.handleUpgrade(request, socket, head, ws => sockets.emit('connection', ws, command))
   })
 
-  sockets.on('connection', ws => {
-    const [executable, ...args] = options.command!
+  sockets.on('connection', (ws, command: string[]) => {
+    const [executable, ...args] = command
     const child = spawn(executable, args, { cwd: options.cwd, stdio: ['pipe', 'pipe', 'ignore'] })
     const reader = createFrameReader(body => ws.send(body))
     child.stdout.on('data', reader.push)

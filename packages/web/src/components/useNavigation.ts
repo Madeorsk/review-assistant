@@ -5,31 +5,31 @@ import type { Workspace } from '../api.ts'
 import { connectLanguageServer, createNavigation, type Navigation } from './navigation.ts'
 
 /**
- * Code navigation for the page once the server's language server answers, `undefined` without one.
+ * Code navigation for the page through the server's language servers, `undefined` without any.
+ * Each language server starts once a code view shows a file of its language.
  * `peeks` lists files opened in peek cards by a definition outside the shown code, newest first.
  */
 export const useNavigation = (workspace: Workspace | undefined) => {
   const [navigation, setNavigation] = useState<Navigation>()
   const [peeks, setPeeks] = useState<string[]>([])
+  const servers = workspace?.navigation ?? []
+  const serversKey = servers.join(',')
 
   useEffect(() => {
     const root = workspace?.root
-    if (!root || !workspace.navigation) return
-    let created: Navigation | undefined
-    let isCurrent = true
-    connectLanguageServer(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/lsp`)
-      .then(transport => {
-        if (!isCurrent) return
-        created = createNavigation({ root, transport, openPeek: file => setPeeks(open => [file, ...open.filter(other => other !== file)]) })
-        setNavigation(created)
-      })
-      .catch(() => undefined)
+    if (!root || !servers.length) return
+    const created = createNavigation({
+      root,
+      servers,
+      connect: server => connectLanguageServer(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/lsp/${server}`),
+      openPeek: file => setPeeks(open => [file, ...open.filter(other => other !== file)]),
+    })
+    setNavigation(created)
     return () => {
-      isCurrent = false
-      created?.close()
+      created.close()
       setNavigation(undefined)
     }
-  }, [workspace?.root, workspace?.navigation])
+  }, [workspace?.root, serversKey])
 
   const closePeek = useCallback((file: string) => setPeeks(open => open.filter(other => other !== file)), [])
   return { navigation, peeks, closePeek }

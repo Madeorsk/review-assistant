@@ -21,7 +21,7 @@ const setup = async (options: { webRoot?: string; port?: number; host?: string; 
   repo.git('switch', '-q', '-c', 'feat/x')
   repo.commit({ 'a.ts': 'two\n' })
   const service = createNodeService(repo.dir)
-  const lsp = options.workspace || options.editor ? { cwd: repo.dir, command: undefined } : undefined
+  const lsp = options.workspace || options.editor ? { cwd: repo.dir, servers: {} } : undefined
   const web = await startHttpServer(service, { port: options.port ?? 0, host: options.host, webRoot: options.webRoot, lsp, editor: options.editor })
   closers.push(web.close)
   const call = async (path: string, init?: { method?: string; body?: unknown }) => {
@@ -244,7 +244,7 @@ describe('repo images', () => {
 describe('workspace', () => {
   it('tells the repo root and that navigation and the editor are off', async () => {
     const { call, repo } = await setup({ workspace: true })
-    expect(await call('/api/workspace')).toEqual({ status: 200, body: { root: repo.dir, navigation: false, openInEditor: false } })
+    expect(await call('/api/workspace')).toEqual({ status: 200, body: { root: repo.dir, navigation: [], openInEditor: false } })
   })
 
   it('refuses to open a file without an editor', async () => {

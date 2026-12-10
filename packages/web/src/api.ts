@@ -42,7 +42,7 @@ export const api = {
 }
 
 /** What the server offers beyond the review. `root` is the repo root's absolute path, `null` when unknown. */
-export type Workspace = { root: string | null; navigation: boolean; openInEditor: boolean }
+export type Workspace = { root: string | null; navigation: string[]; openInEditor: boolean }
 
 /** The server's workspace, `undefined` while loading or when the server does not tell. */
 export const useWorkspace = () => {

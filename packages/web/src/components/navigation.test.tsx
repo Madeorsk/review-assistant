@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { useEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CodeView } from './CodeView.tsx'
-import { createNavigation, languageIdOf, type Navigation } from './navigation.ts'
+import { createNavigation, languageOf, type Navigation } from './navigation.ts'
 import { OpenInEditor } from './OpenInEditor.tsx'
 import { PeekCard } from './FileCard.tsx'
 import { useNavigableCard, useNavigation } from './useNavigation.ts'
@@ -51,7 +51,7 @@ const Page = ({ target }: { target: { file: string; line: number } }) => {
   const [peeks, setPeeks] = useState<string[]>([])
   const [navigation, setNavigation] = useState<Navigation>()
   useEffect(() => {
-    const created = createNavigation({ root: ROOT, transport: fakeServer(target), openPeek: file => setPeeks(open => [file, ...open]) })
+    const created = createNavigation({ root: ROOT, servers: ['typescript'], connect: async () => fakeServer(target), openPeek: file => setPeeks(open => [file, ...open]) })
     setNavigation(created)
     return () => created.close()
   }, [])
@@ -122,20 +122,54 @@ describe('code navigation', () => {
 
 describe('useNavigation', () => {
   it('gives no navigation when the server has no language server', () => {
-    const { result } = renderHook(() => useNavigation({ root: ROOT, navigation: false, openInEditor: false }))
+    const { result } = renderHook(() => useNavigation({ root: ROOT, navigation: [], openInEditor: false }))
     expect(result.current.navigation).toBeUndefined()
   })
 })
 
-describe('languageIdOf', () => {
+describe('language servers', () => {
+  const Views = ({ navigation, files }: { navigation: Navigation; files: string[] }) =>
+    files.map(file => <CodeView key={file} path={file} text="x" hunks={[]} onSelectionChange={() => undefined} extensions={navigation.extensionsFor(file)} />)
+
+  it("starts the language server of each shown file's language, once, and none for a language the server has none for", async () => {
+    const connect = vi.fn(async () => fakeServer({ file: 'src/a.ts', line: 1 }))
+    const navigation = createNavigation({ root: ROOT, servers: ['php'], connect, openPeek: () => undefined })
+    render(<Views navigation={navigation} files={['src/A.php', 'src/B.php', 'src/a.ts']} />)
+    await waitFor(() => expect(connect).toHaveBeenCalledWith('php'))
+    expect(connect).toHaveBeenCalledTimes(1)
+    navigation.close()
+  })
+
+  it('initializes the language server with initialization options, which Intelephense requires', async () => {
+    const transport = fakeServer({ file: 'src/a.ts', line: 1 })
+    const sent = vi.spyOn(transport, 'send')
+    const navigation = createNavigation({ root: ROOT, servers: ['php'], connect: async () => transport, openPeek: () => undefined })
+    render(<Views navigation={navigation} files={['src/A.php']} />)
+    await waitFor(() => expect(sent).toHaveBeenCalledWith(expect.stringContaining('"method":"initialize"')))
+    expect(JSON.parse(String(sent.mock.calls[0][0])).params.initializationOptions).toEqual({})
+    navigation.close()
+  })
+
+  it('starts no language server before a file of its language shows', () => {
+    const connect = vi.fn(async () => fakeServer({ file: 'src/a.ts', line: 1 }))
+    const navigation = createNavigation({ root: ROOT, servers: ['typescript', 'php'], connect, openPeek: () => undefined })
+    render(<Views navigation={navigation} files={['README.md']} />)
+    expect(connect).not.toHaveBeenCalled()
+    navigation.close()
+  })
+})
+
+describe('languageOf', () => {
   it.each([
-    ['a.ts', 'typescript'],
-    ['a.tsx', 'typescriptreact'],
-    ['a.mjs', 'javascript'],
-    ['a.jsx', 'javascriptreact'],
+    ['a.ts', { server: 'typescript', id: 'typescript' }],
+    ['a.tsx', { server: 'typescript', id: 'typescriptreact' }],
+    ['a.mjs', { server: 'typescript', id: 'javascript' }],
+    ['a.jsx', { server: 'typescript', id: 'javascriptreact' }],
+    ['src/A.php', { server: 'php', id: 'php' }],
+    ['a.phtml', { server: 'php', id: 'php' }],
     ['a.md', undefined],
-  ])('maps %s to %s', (file, id) => {
-    expect(languageIdOf(file)).toBe(id)
+  ])('maps %s to %o', (file, language) => {
+    expect(languageOf(file)).toEqual(language)
   })
 })
 

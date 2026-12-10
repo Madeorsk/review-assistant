@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { createGitRepo } from '@review-assistant/core/testing'
 import { startHttpServer } from './http.ts'
-import { createFrameReader, findTypeScriptServer, frame } from './lsp.ts'
+import { createFrameReader, findPhpServer, findTypeScriptServer, frame } from './lsp.ts'
 import { createNodeService } from './services.ts'
 
 const closers: (() => Promise<void>)[] = []
@@ -29,17 +29,17 @@ const echoServer = (marker: string) => {
   return [process.execPath, script]
 }
 
-const serve = async (command: string[] | undefined) => {
+const serve = async (servers: Record<string, string[]>) => {
   const repo = createGitRepo()
   repo.commit({ 'a.ts': 'one\n' })
-  const web = await startHttpServer(createNodeService(repo.dir), { port: 0, lsp: { cwd: repo.dir, command } })
+  const web = await startHttpServer(createNodeService(repo.dir), { port: 0, lsp: { cwd: repo.dir, servers } })
   closers.push(web.close)
   return new URL(web.url)
 }
 
-const connect = (url: URL, headers?: Record<string, string>) =>
+const connect = (url: URL, language: string, headers?: Record<string, string>) =>
   new Promise<WebSocket>((resolve, reject) => {
-    const socket = new WebSocket(`ws://${url.host}/lsp`, { headers })
+    const socket = new WebSocket(`ws://${url.host}/lsp/${language}`, { headers })
     socket.once('open', () => resolve(socket))
     socket.once('unexpected-response', (_request, response) => reject(new Error(`status ${response.statusCode}`)))
     socket.once('error', reject)
@@ -61,8 +61,8 @@ const responseTo = (socket: WebSocket, id: number) =>
 
 describe('language server relay', () => {
   it('relays each message both ways, framed for the language server', async () => {
-    const url = await serve(echoServer(join(tempDir(), 'marker')))
-    const socket = await connect(url)
+    const url = await serve({ php: echoServer(join(tempDir(), 'marker')) })
+    const socket = await connect(url, 'php')
     const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { note: 'héllo' } })
     const reply = nextMessage(socket)
     socket.send(body)
@@ -72,8 +72,8 @@ describe('language server relay', () => {
 
   it('kills the language server when the socket closes', async () => {
     const marker = join(tempDir(), 'marker')
-    const url = await serve(echoServer(marker))
-    const socket = await connect(url)
+    const url = await serve({ php: echoServer(marker) })
+    const socket = await connect(url, 'php')
     const reply = nextMessage(socket)
     socket.send('{}')
     await reply
@@ -82,19 +82,25 @@ describe('language server relay', () => {
   })
 
   it('refuses the upgrade from a foreign host', async () => {
-    const url = await serve(echoServer(join(tempDir(), 'marker')))
-    await expect(connect(url, { host: 'evil.example' })).rejects.toThrow('status 403')
+    const url = await serve({ php: echoServer(join(tempDir(), 'marker')) })
+    await expect(connect(url, 'php', { host: 'evil.example' })).rejects.toThrow('status 403')
   })
 
-  it('refuses the upgrade when the repo has no language server', async () => {
-    const url = await serve(undefined)
-    await expect(connect(url)).rejects.toThrow('status 404')
+  it('refuses the upgrade for a language the repo has no language server for', async () => {
+    const url = await serve({ php: echoServer(join(tempDir(), 'marker')) })
+    await expect(connect(url, 'typescript')).rejects.toThrow('status 404')
+    await expect(connect(url, 'constructor')).rejects.toThrow('status 404')
+  })
+
+  it('tells the web UI which languages it can navigate', async () => {
+    const url = await serve({ php: echoServer(join(tempDir(), 'marker')) })
+    expect(await (await fetch(new URL('/api/workspace', url))).json()).toMatchObject({ navigation: ['php'] })
   })
 
   it("answers initialize through the repo's own TypeScript", async () => {
     const root = resolve(import.meta.dirname, '../../..')
-    const url = await serve(await findTypeScriptServer(root))
-    const socket = await connect(url)
+    const url = await serve({ typescript: (await findTypeScriptServer(root))! })
+    const socket = await connect(url, 'typescript')
     const reply = responseTo(socket, 1)
     socket.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { processId: null, rootUri: `file://${root}`, capabilities: {} } }))
     expect(await reply).toMatchObject({ id: 1, result: { capabilities: expect.objectContaining({ definitionProvider: expect.anything() }) } })
@@ -118,6 +124,31 @@ describe('findTypeScriptServer', () => {
   it('finds nothing for an older TypeScript, or none', async () => {
     expect(await findTypeScriptServer(withTypeScript('5.9.3'))).toBeUndefined()
     expect(await findTypeScriptServer(tempDir())).toBeUndefined()
+  })
+})
+
+/** A directory holding an executable `intelephense`. */
+const withIntelephense = (dir = tempDir()) => {
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'intelephense'), '#!/bin/sh\n')
+  chmodSync(join(dir, 'intelephense'), 0o755)
+  return dir
+}
+
+describe('findPhpServer', () => {
+  it("runs intelephense --stdio from the repo's node_modules first", async () => {
+    const root = tempDir()
+    withIntelephense(join(root, 'node_modules', '.bin'))
+    expect(await findPhpServer(root, withIntelephense())).toEqual([join(root, 'node_modules', '.bin', 'intelephense'), '--stdio'])
+  })
+
+  it('else runs the one found on the search path', async () => {
+    const dir = withIntelephense()
+    expect(await findPhpServer(tempDir(), `${tempDir()}:${dir}`)).toEqual([join(dir, 'intelephense'), '--stdio'])
+  })
+
+  it('finds nothing when neither has it', async () => {
+    expect(await findPhpServer(tempDir(), tempDir())).toBeUndefined()
   })
 })
 

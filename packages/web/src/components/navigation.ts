@@ -4,12 +4,15 @@ import { Decoration, EditorView, keymap, ViewPlugin, type ViewUpdate } from '@co
 import { isLineHidden } from './code-extensions.ts'
 
 const SCRIPT = /\.(m|c)?(j|t)sx?$/
+const PHP = /\.(php|phtml)$/
 
-/** LSP language id of a file, `undefined` for files no language server handles. */
-export const languageIdOf = (file: string) => {
+/** The language server of a file, as the server names it, with the file's LSP language id. `undefined` for files no language server handles. */
+export const languageOf = (file: string) => {
+  if (PHP.test(file)) return { server: 'php', id: 'php' }
   const match = SCRIPT.exec(file)
   if (!match) return undefined
-  return match[2] === 't' ? (file.endsWith('x') ? 'typescriptreact' : 'typescript') : file.endsWith('x') ? 'javascriptreact' : 'javascript'
+  const id = match[2] === 't' ? (file.endsWith('x') ? 'typescriptreact' : 'typescript') : file.endsWith('x') ? 'javascriptreact' : 'javascript'
+  return { server: 'typescript', id }
 }
 
 type Registered = { file: string; flash: () => void }
@@ -17,7 +20,10 @@ type Registered = { file: string; flash: () => void }
 type Options = {
   /** Absolute path of the repo root. */
   root: string
-  transport: Transport
+  /** Languages the server has a language server for, e.g. `['typescript', 'php']`. */
+  servers: readonly string[]
+  /** Opens a transport to the language server of `server`, called once per language, when a view first shows a file of it. */
+  connect: (server: string) => Promise<Transport>
   /** Shows `file` whole in a peek card. Its view is passed to `register` once mounted. */
   openPeek: (file: string) => void
 }
@@ -52,11 +58,11 @@ const navigationTheme = EditorView.baseTheme({
 })
 
 /**
- * Code navigation through a language server, across every code view of the page.
+ * Code navigation through the language servers, across every code view of the page.
  * Each view showing a file gets `extensionsFor(file)` and registers itself with `register`.
  * A definition or reference landing on a hidden line goes to the view showing that line, or opens a peek card.
  */
-export const createNavigation = ({ root, transport, openPeek }: Options) => {
+export const createNavigation = ({ root, servers, connect, openPeek }: Options) => {
   const uriOf = (file: string) => `file://${root}/${file}`
   const fileOf = (uri: string) => uri.slice(`file://${root}/`.length)
   const registered = new Map<EditorView, Registered>()
@@ -115,8 +121,20 @@ export const createNavigation = ({ root, transport, openPeek }: Options) => {
     }
   }
 
-  const client = new LSPClient({ rootUri: `file://${root}`, workspace: created => new ReviewWorkspace(created), timeout: 10000 })
-  client.connect(transport)
+  const clients = new Map<string, LSPClient>()
+  const clientOf = (server: string) => {
+    const known = clients.get(server)
+    if (known) return known
+    const client = new LSPClient({
+      rootUri: `file://${root}`,
+      initializationOptions: {},
+      workspace: created => new ReviewWorkspace(created),
+      timeout: 10000,
+    })
+    clients.set(server, client)
+    client.connect(pendingTransport(connect(server)))
+    return client
+  }
 
   /** Sends a selection that lands on a hidden line, other than one the user made, to `show`. */
   const landing = (file: string) =>
@@ -139,8 +157,8 @@ export const createNavigation = ({ root, transport, openPeek }: Options) => {
     },
   })
 
-  /** Whether the language server finds a definition for the word starting at `from`, cached per view and position. */
-  const hasDefinition = (file: string, view: EditorView, from: number, cache: Map<number, Promise<boolean>>) => {
+  /** Whether the language server finds a definition for the word starting at `from`, cached per view and position once found: a server still indexing finds none yet. */
+  const hasDefinition = (client: LSPClient, file: string, view: EditorView, from: number, cache: Map<number, Promise<boolean>>) => {
     const known = cache.get(from)
     if (known) return known
     const line = view.state.doc.lineAt(from)
@@ -152,11 +170,12 @@ export const createNavigation = ({ root, transport, openPeek }: Options) => {
         () => false,
       )
     cache.set(from, found)
+    void found.then(isFound => isFound || cache.delete(from))
     return found
   }
 
   /** While Ctrl or Cmd is held, underlines the word under the pointer when it has a definition. */
-  const definitionLinks = (file: string) =>
+  const definitionLinks = (client: LSPClient, file: string) =>
     ViewPlugin.define(
       view => {
         let word: { from: number; to: number } | null = null
@@ -174,7 +193,7 @@ export const createNavigation = ({ root, transport, openPeek }: Options) => {
           if (word?.from === next.from) return
           clear()
           word = next
-          if ((await hasDefinition(file, view, next.from, cache)) && word === next) view.dispatch({ effects: setLink.of(next) })
+          if ((await hasDefinition(client, file, view, next.from, cache)) && word === next) view.dispatch({ effects: setLink.of(next) })
         }
         const onKey = (event: KeyboardEvent) => {
           if (event.key !== 'Control' && event.key !== 'Meta') return
@@ -212,17 +231,18 @@ export const createNavigation = ({ root, transport, openPeek }: Options) => {
   return {
     /** Navigation extensions for a view of `file`, the same value for every call with that file. Nothing for files no language server handles. */
     extensionsFor: (file: string) => {
-      const languageId = languageIdOf(file)
-      if (!languageId) return []
+      const language = languageOf(file)
+      if (!language || !servers.includes(language.server)) return []
       let extension = extensions.get(file)
       if (!extension) {
+        const client = clientOf(language.server)
         extension = [
-          client.plugin(uriOf(file), languageId),
+          client.plugin(uriOf(file), language.id),
           hoverTooltips(),
           keymap.of([...jumpToDefinitionKeymap, ...findReferencesKeymap]),
           definitionClick,
           linkField,
-          definitionLinks(file),
+          definitionLinks(client, file),
           landing(file),
           navigationTheme,
         ]
@@ -241,11 +261,37 @@ export const createNavigation = ({ root, transport, openPeek }: Options) => {
       return () => void registered.delete(view)
     },
     show,
-    close: () => client.disconnect(),
+    close: () => {
+      for (const client of clients.values()) client.disconnect()
+    },
   }
 }
 
 export type Navigation = ReturnType<typeof createNavigation>
+
+/** A transport usable at once: messages sent before `opening` resolves wait for it, and stay unsent if it rejects. */
+const pendingTransport = (opening: Promise<Transport>): Transport => {
+  let handlers: ((message: string) => void)[] = []
+  const queued: string[] = []
+  let send = (message: string) => {
+    queued.push(message)
+  }
+  opening.then(
+    transport => {
+      transport.subscribe(message => handlers.forEach(handler => handler(message)))
+      send = message => transport.send(message)
+      queued.splice(0).forEach(send)
+    },
+    () => undefined,
+  )
+  return {
+    send: message => send(message),
+    subscribe: handler => void handlers.push(handler),
+    unsubscribe: handler => {
+      handlers = handlers.filter(other => other !== handler)
+    },
+  }
+}
 
 /** A transport over the server's `/lsp` WebSocket. Rejects when the socket does not open, e.g. without a language server. */
 export const connectLanguageServer = (url: string) =>
