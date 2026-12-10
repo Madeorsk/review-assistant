@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { useActivity } from '../api.ts'
 import { BrandLoader } from './Brand.tsx'
-import { Markdown } from './Markdown.tsx'
+import { CodeSnippet, Markdown } from './Markdown.tsx'
 
 /** Frames to wait for a composer drawn inside code to reach the page before giving up on focusing it. */
 const MAX_FOCUS_FRAMES = 60
@@ -121,7 +121,7 @@ export const ThreadView = ({ thread, anchor, onReply, onValidate, onApplyNow, on
         ) : null}
       </header>
       {isSolved && 'snippet' in thread.anchor && thread.anchor.snippet ? (
-        <pre className="rounded-md bg-muted px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">{thread.anchor.snippet}</pre>
+        <CodeSnippet text={thread.anchor.snippet} file={thread.anchor.file} />
       ) : null}
       <ol className="grid gap-3">
         {thread.messages.map(message => (

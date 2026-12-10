@@ -1,5 +1,5 @@
 import type { Thread } from '@review-assistant/core'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { Composer, ThreadView } from './ThreadView.tsx'
@@ -105,7 +105,9 @@ describe('ThreadView', () => {
   it('expands a solved thread with its original snippet and no actions, and folds it back', async () => {
     render(<ThreadView thread={aThread({ status: 'solved', autoApplied: true })} {...baseProps()} />)
     await userEvent.click(screen.getByRole('button', { name: /Resolved thread/ }))
-    expect(screen.getByText('const b = 3')).toBeInTheDocument()
+    const snippet = screen.getByRole('region', { name: 'Code block' })
+    expect(snippet).toHaveTextContent('const b = 3')
+    await waitFor(() => expect(snippet.querySelector('.cm-line span')).toHaveTextContent('const'))
     expect(screen.getByText('Make it 2.')).toBeInTheDocument()
     expect(screen.getByText('auto-applied')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Resolve' })).not.toBeInTheDocument()

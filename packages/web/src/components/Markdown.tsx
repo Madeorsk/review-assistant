@@ -45,6 +45,20 @@ const mountCodeBlock = (code: Element, theme: CodeThemeName, file: string | unde
   }
 }
 
+/** `text` drawn like the code blocks of `Markdown`, highlighted in the language of `file`'s name. */
+export const CodeSnippet = ({ text, file }: { text: string; file?: string }) => {
+  const code = useRef<HTMLElement>(null)
+  const settings = useCodeSettings()
+  useEffect(() => mountCodeBlock(code.current!, settings.theme, file), [text, settings.theme, file])
+  return (
+    <div style={{ '--code-size': `${settings.size}px` } as CSSProperties}>
+      <pre className="rounded-md bg-muted px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">
+        <code ref={code}>{text}</code>
+      </pre>
+    </div>
+  )
+}
+
 /**
  * Markdown written by the agent, rendered and sanitized: no scripts, no event attributes.
  * Fenced code shows like the code views, highlighted in the language it names, else in the language of `codeFile` when given.
