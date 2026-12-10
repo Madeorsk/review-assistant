@@ -217,3 +217,43 @@ describe('CodeView far from the screen', () => {
     }
   })
 })
+
+describe('CodeView dropped once far from the screen', () => {
+  it('keeps the height of its whole box, border included, so the page does not move', async () => {
+    const observers: { callback: (entries: { isIntersecting: boolean }[]) => void; targets: Element[] }[] = []
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        targets: Element[] = []
+        constructor(readonly callback: (entries: { isIntersecting: boolean }[]) => void) {
+          observers.push(this)
+        }
+        observe(target: Element) {
+          this.targets.push(target)
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains('cm-editor') ? 398 : 400
+      },
+    })
+    try {
+      render(<CodeView path="a.ts" text={text} hunks={file.hunks} onSelectionChange={() => undefined} />)
+      const box = screen.getByRole('region', { name: 'Code of a.ts' }).parentElement!
+      const report = (entries: { isIntersecting: boolean }[]) => observers.find(observer => observer.targets.includes(box))!.callback(entries)
+      act(() => report([{ isIntersecting: true }]))
+      await waitFor(() => expect(box.querySelector('.cm-editor')).not.toBeNull())
+      act(() => report([{ isIntersecting: false }]))
+      expect(box.querySelector('.cm-editor')).toBeNull()
+      expect(box.style.minHeight).toBe('400px')
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height)
+      vi.unstubAllGlobals()
+    }
+  })
+})

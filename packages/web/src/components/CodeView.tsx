@@ -41,8 +41,11 @@ type Props = {
 const NO_EXTENSIONS: Extension = []
 const NO_BLOCKS: readonly CodeBlock[] = []
 
-/** Line height of the code, in code sizes; sizes the placeholder of an editor not created yet. */
+/** Line height of the code, in code sizes; sizes the placeholder of an editor not created yet, before any editor was drawn. */
 const LINE_HEIGHT = 1.6
+
+/** Box heights and shown lines summed over the editors drawn so far, each counted once at its latest size: the real height of a line. */
+const drawn = { height: 0, lines: 0 }
 
 /** How far from the screen an editor gets created; further away, it is dropped for a placeholder of its height. */
 const NEAR_MARGIN = '1500px 0px'
@@ -111,6 +114,18 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
   const outer = useRef<HTMLDivElement>(null)
   const near = useNearViewport(outer)
   const lastHeight = useRef<number>(undefined)
+  const lineCount = text.split('\n').length
+  const shownLines = range ? Math.max(1, Math.min(range.end, lineCount) - range.start + 1) + 2 : lineCount
+  const counted = useRef({ height: 0, lines: 0 })
+  /** Keeps the box's whole height, border included, for the placeholder that stands in for the editor once it is dropped. */
+  const rememberHeight = () => {
+    const height = outer.current?.offsetHeight
+    if (!height) return
+    lastHeight.current = height
+    drawn.height += height - counted.current.height
+    drawn.lines += shownLines - counted.current.lines
+    counted.current = { height, lines: shownLines }
+  }
   const viewRef = useRef<EditorView>(undefined)
   viewRef.current = view
   const [blockSizes] = useState(() => (typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => viewRef.current?.requestMeasure())))
@@ -126,7 +141,14 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
     return element
   }
 
-  useEffect(() => () => blockSizes?.disconnect(), [])
+  useEffect(
+    () => () => {
+      blockSizes?.disconnect()
+      drawn.height -= counted.current.height
+      drawn.lines -= counted.current.lines
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!near) return
@@ -154,6 +176,7 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
           },
         }),
         EditorView.updateListener.of(update => {
+          if (update.geometryChanged) rememberHeight()
           if (isDragging.current || !update.selectionSet) return
           if (update.transactions.some(transaction => transaction.isUserEvent('select'))) onSelection.current(selectedLines(update.state), false)
         }),
@@ -174,7 +197,7 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
     setView(created)
     onViewRef.current?.(created)
     return () => {
-      lastHeight.current = created.dom.offsetHeight || lastHeight.current
+      rememberHeight()
       window.removeEventListener('mouseup', endDrag)
       popoverBox.removeEventListener('keydown', closeOnEscape)
       onViewRef.current?.(undefined)
@@ -233,9 +256,8 @@ export const CodeView = ({ path, text, hunks, range, selection, onSelectionChang
     view.dispatch({ selection: { anchor: doc.line(selection.start).from, head: doc.line(selection.end).to }, scrollIntoView: true })
   }, [view, selection?.start, selection?.end])
 
-  const lineCount = text.split('\n').length
-  const shownLines = range ? Math.max(1, Math.min(range.end, lineCount) - range.start + 1) + 2 : lineCount
-  const placeholderHeight = lastHeight.current ?? Math.round(shownLines * settings.size * LINE_HEIGHT)
+  const lineHeight = drawn.lines ? drawn.height / drawn.lines : settings.size * LINE_HEIGHT
+  const placeholderHeight = lastHeight.current ?? Math.round(shownLines * lineHeight)
 
   return (
     <div
