@@ -1,4 +1,5 @@
 import { submitBatch } from './batch.ts'
+import { followDiff } from './follow.ts'
 import type { GitReader } from './git.ts'
 import {
   carryChecks,
@@ -39,13 +40,29 @@ const sameRange = (a: LineRange, b: LineRange) => a.start === b.start && a.end =
 export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => {
   const message = (text: string) => ({ id: newId(), text, at: now() })
 
-  const update = async (change: (review: Review) => Review) => store.update(await git.currentBranch(), change)
+  /**
+   * The review moved to the current HEAD, its line ranges carried through the commits since its head; see `followDiff`.
+   * When git cannot diff from the old head, e.g. a pruned commit, only the head moves.
+   */
+  const followHead = async (review: Review) => {
+    const head = await git.headCommit()
+    if (review.head === head) return review
+    const files = await git.diffBetween(review.head, head).catch(() => [])
+    return followDiff(review, files, head)
+  }
+
+  const update = async (change: (review: Review) => Review) => store.update(await git.currentBranch(), async review => change(await followHead(review)))
 
   const onThread = (threadId: string, change: (thread: Thread) => Thread) => update(review => threads.changeThread(review, threadId, change))
 
 
-  /** The current branch's review, `undefined` when none was started. */
-  const read = async () => store.load(await git.currentBranch())
+  /** The current branch's review, `undefined` when none was started. Saves it first when HEAD moved since its head. */
+  const read = async () => {
+    const branch = await git.currentBranch()
+    const review = await store.load(branch)
+    if (!review || review.head === (await git.headCommit())) return review
+    return store.update(branch, followHead)
+  }
 
   /**
    * Creates the branch's review, or moves an existing one to the current base and head, keeping its content.
@@ -55,7 +72,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     const diff = await git.readBranchDiff(baseOverride)
     const existing = await store.load(diff.branch)
     const review = existing
-      ? await store.save({ ...existing, base: diff.base, head: diff.head })
+      ? await store.save({ ...(await followHead(existing)), base: diff.base, head: diff.head })
       : await store.save({ branch: diff.branch, base: diff.base, head: diff.head, points: [], tests: [], nonCriticalFiles: [], threads: [], batches: [], revision: 0 })
     const files = diff.files.map(file => ({ path: file.path, oldPath: file.oldPath, status: file.status, isBinary: file.isBinary }))
     return { review, files }
@@ -104,7 +121,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
   /** Modification time of the branch's review file, `undefined` when there is none. */
   const changedAt = async () => store.changedAt(await git.currentBranch())
 
-  /** Commit hash of HEAD, which moves on each commit while the review's `head` stays where the review was started. */
+  /** Commit hash of HEAD. */
   const headCommit = () => git.headCommit()
 
   /** Text of a repo-relative file at HEAD. */

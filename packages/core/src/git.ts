@@ -61,6 +61,10 @@ export const createGitReader = (process: ProcessPort) => {
   /** Parsed `base..HEAD` diff for a known base commit. */
   const diffFrom = async (base: string) => parseDiff(await git('-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-M', base, 'HEAD'))
 
+  /** Parsed zero-context diff between two commits: each hunk spans exactly the lines it changes. */
+  const diffBetween = async (from: string, to: string) =>
+    parseDiff(await git('-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-M', '-U0', from, to))
+
   /** Commit hash of HEAD. */
   const headCommit = async () => (await git('rev-parse', 'HEAD')).trim()
 
@@ -76,7 +80,7 @@ export const createGitReader = (process: ProcessPort) => {
   /** Content of a repo-relative file at HEAD. Throws `GitError` when HEAD has no such file. */
   const showAtHead = (path: string) => showAt('HEAD', path)
 
-  return { currentBranch, resolveBase, repoRoot, headCommit, readBranchDiff, diffFrom, showAt, showAtHead }
+  return { currentBranch, resolveBase, repoRoot, headCommit, readBranchDiff, diffFrom, diffBetween, showAt, showAtHead }
 }
 
 export type GitReader = ReturnType<typeof createGitReader>

@@ -184,3 +184,72 @@ describe('review service user actions', () => {
     expect((await service.read())!.threads[0].status).toBe('solved')
   })
 })
+
+describe('review service following HEAD', () => {
+  const lines = (...texts: string[]) => `${texts.join('\n')}\n`
+  const ten = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`)
+  const code = (title: string, start: number, end: number) => ({ kind: 'code' as const, title, file: 'c.ts', range: { start, end }, note: 'n' })
+
+  const withFile = async () => {
+    const setup = setupService()
+    setup.repo.commit({ 'c.ts': lines(...ten) })
+    await setup.service.start()
+    await setup.service.setReviewPoints([
+      {
+        rank: 1,
+        title: 'P',
+        explanation: 'e',
+        items: [code('Top', 2, 2), code('Middle', 6, 7), { kind: 'walkthrough', title: 'Run', steps: [{ text: 's', item: 1, lines: { start: 6, end: 6 } }] }],
+      },
+    ])
+    await setup.service.setTests([{ file: 'c.ts', range: { start: 9, end: 9 }, title: 'nine' }])
+    const review = (await setup.service.read())!
+    await setup.service.user.setReviewed(review.points[0].id, true)
+    await setup.service.user.setVerdict(review.tests[0].id, 'ok')
+    await setup.service.user.comment({ anchor: { file: 'c.ts', range: { start: 6, end: 6 }, snippet: 'line 6' }, kind: 'live', text: 'why?' })
+    return setup
+  }
+
+  it('moves ranges below a commit, keeping their checks, and unchecks the items it changed', async () => {
+    const { service, repo } = await withFile()
+    const head = repo.commit({ 'c.ts': lines('line 1', 'new a', 'new b', 'LINE 2', ...ten.slice(2)) })
+    const review = (await service.read())!
+    expect(review.head).toBe(head)
+    expect(review.points[0]).toMatchObject({
+      items: [
+        { title: 'Top', range: { start: 2, end: 4 } },
+        { title: 'Middle', range: { start: 8, end: 9 } },
+        { title: 'Run', steps: [{ lines: { start: 8, end: 8 } }] },
+      ],
+      reviewedItems: [1, 2],
+      reviewed: false,
+    })
+    expect(review.tests[0]).toMatchObject({ range: { start: 11, end: 11 }, verdict: 'ok' })
+    expect(review.threads[0].anchor).toMatchObject({ file: 'c.ts', range: { start: 8, end: 8 } })
+  })
+
+  it('shrinks a range whose lines a commit deleted to where they stood, resetting its test verdict', async () => {
+    const { service, repo } = await withFile()
+    repo.commit({ 'c.ts': lines(...ten.slice(0, 8), ten[9]) })
+    expect((await service.read())!.tests[0]).toMatchObject({ range: { start: 8, end: 8 }, verdict: 'none' })
+  })
+
+  it('follows a renamed file', async () => {
+    const { service, repo } = await withFile()
+    repo.git('mv', 'c.ts', 'd.ts')
+    repo.commit({})
+    const review = (await service.read())!
+    expect(review.points[0].items[1]).toMatchObject({ file: 'd.ts', range: { start: 6, end: 7 } })
+    expect(review.points[0].reviewed).toBe(true)
+    expect(review.tests[0]).toMatchObject({ file: 'd.ts', verdict: 'ok' })
+  })
+
+  it('moves the ranges before applying a write made after a commit', async () => {
+    const { service, repo, store } = await withFile()
+    repo.commit({ 'c.ts': lines('line 0', ...ten) })
+    const [test] = (await store.load('feat/x'))!.tests
+    expect(test.range).toEqual({ start: 9, end: 9 })
+    const saved = await service.agent.updateTests([{ id: test.id, title: 'nine' }])
+    expect(saved.tests[0]).toMatchObject({ range: { start: 10, end: 10 }, verdict: 'ok' })
+  })
+})
