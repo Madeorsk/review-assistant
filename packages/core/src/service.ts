@@ -138,7 +138,20 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     if (!review.tests.some(test => test.id === testId)) throw new UnknownEntryError('test', testId)
   }
 
-  const withVerdict = (review: Review, testId: string, verdict: Verdict) => ({
+  const findCommentableItem = (review: Review, pointId: string, index: number) => {
+    const point = review.points.find(candidate => candidate.id === pointId)
+    if (!point) throw new UnknownEntryError('review point', pointId)
+    const kind = point.items[index]?.kind
+    if (kind !== 'text' && kind !== 'diagram' && kind !== 'image') throw new UnknownEntryError('item', `${pointId}/${index}`)
+  }
+
+  const findAnchor = (review: Review, anchor: Anchor) => {
+    if ('testId' in anchor) findTest(review, anchor.testId)
+    if ('pointId' in anchor) findCommentableItem(review, anchor.pointId, anchor.item)
+    return review
+  }
+
+  const withVerdict =(review: Review, testId: string, verdict: Verdict) => ({
     ...review,
     tests: review.tests.map(test => (test.id === testId ? { ...test, verdict } : test)),
   })
@@ -155,9 +168,11 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
   }
 
   const user = {
-    /** Opens a thread on a line range, or on a test. Returns the review and the new thread id. */
-    comment: (input: CommentInput & { anchor: Anchor }) =>
-      openOn(input.anchor, input, review => ('testId' in input.anchor ? (findTest(review, input.anchor.testId), review) : review)),
+    /**
+     * Opens a thread on a line range, a test, or a text, diagram or image item. Returns the review and the new thread id.
+     * Throws `UnknownEntryError` for a missing test, point or item, or an item of another kind.
+     */
+    comment: (input: CommentInput & { anchor: Anchor }) => openOn(input.anchor, input, review => findAnchor(review, input.anchor)),
     /** Marks a test challenged and opens a thread on it. Returns the review and the new thread id. */
     challenge: (testId: string, input: CommentInput) =>
       openOn({ testId }, input, review => {

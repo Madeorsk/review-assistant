@@ -106,6 +106,34 @@ describe('review service user actions', () => {
     await expect(service.user.setItemReviewed(id, 2, true)).rejects.toBeInstanceOf(UnknownEntryError)
   })
 
+  it('opens a thread on a text, diagram or image item, and refuses a code item or a missing one', async () => {
+    const { service } = setupService()
+    await service.start()
+    await service.setReviewPoints([
+      {
+        rank: 1,
+        title: 'P',
+        explanation: 'e',
+        items: [
+          { kind: 'code', title: 'One', file: 'a.ts', range: { start: 1, end: 1 }, note: 'n' },
+          { kind: 'text', title: 'Why', markdown: 'Because.' },
+        ],
+      },
+    ])
+    const [{ id: pointId }] = (await service.read())!.points
+    const itemAnchor = { pointId, item: 1, title: 'Why' }
+    const { review } = await service.user.comment({ anchor: itemAnchor, kind: 'live', text: 'Unclear' })
+    expect(review.threads).toEqual([expect.objectContaining({ anchor: itemAnchor, status: 'open' })])
+    for (const anchor of [
+      { pointId, item: 0, title: 'One' },
+      { pointId, item: 2, title: 'Gone' },
+      { pointId: 'nope', item: 1, title: 'Why' },
+    ]) {
+      await expect(service.user.comment({ anchor, kind: 'live', text: 'x' })).rejects.toBeInstanceOf(UnknownEntryError)
+    }
+    expect((await service.read())!.threads).toHaveLength(1)
+  })
+
   it('refuses to check an unknown point', async () => {
     const { service } = setupService()
     await service.start()

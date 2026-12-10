@@ -165,10 +165,11 @@ describe('review view', () => {
     expect(threadsFor(review, test).map(t => t.id)).toEqual(['challenge'])
   })
 
-  it('labels a line anchor by its range and a test anchor by the test title', () => {
+  it('labels a line anchor by its range, a test anchor by the test title and an item anchor by the item title', () => {
     expect(anchorLabel(review, { file: 'src/a.ts', range: { start: 2, end: 3 }, snippet: '' })).toBe('src/a.ts:2-3')
     expect(anchorLabel(review, { testId: 't1' })).toBe('test: uppercases')
     expect(anchorLabel(review, { testId: 'gone' })).toBe('test: gone')
+    expect(anchorLabel(review, { pointId: 'p1', item: 1, title: 'Why' })).toBe('item: Why')
   })
 
   it('lists threads anchored in the focused range only', () => {

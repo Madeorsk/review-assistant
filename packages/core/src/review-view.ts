@@ -118,14 +118,20 @@ export const chunkLines = (files: readonly DiffFile[], chunk: Pick<CodeItem, 'fi
 export const threadsFor = (review: Review, target: FocusTarget) =>
   review.threads.filter(({ anchor }) => {
     if ('testId' in anchor) return anchor.testId === target.testId
+    if ('pointId' in anchor) return false
     return anchor.file === target.file && (!target.range || (anchor.range.start <= target.range.end && anchor.range.end >= target.range.start))
   })
 
-/** Short label of a thread's anchor: `file:start-end`, or `test: <title>` for a challenged test. */
+/** Short label of a thread's anchor: `file:start-end`, `test: <title>` for a challenged test, `item: <title>` for a text, diagram or image item. */
 export const anchorLabel = (review: Review, anchor: Anchor) => {
-  if (!('testId' in anchor)) return `${anchor.file}:${anchor.range.start}-${anchor.range.end}`
-  return `test: ${review.tests.find(test => test.id === anchor.testId)?.title ?? anchor.testId}`
+  if ('testId' in anchor) return `test: ${review.tests.find(test => test.id === anchor.testId)?.title ?? anchor.testId}`
+  if ('pointId' in anchor) return `item: ${anchor.title}`
+  return `${anchor.file}:${anchor.range.start}-${anchor.range.end}`
 }
+
+/** The threads on item `index` of the point. */
+export const threadsOnItem = (review: Review, pointId: string, index: number) =>
+  review.threads.filter(({ anchor }) => 'pointId' in anchor && anchor.pointId === pointId && anchor.item === index)
 
 /** Text of the lines inside `range`, for a thread's snippet. */
 export const snippetOf = (lines: readonly CodeLine[], range: LineRange) =>

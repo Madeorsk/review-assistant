@@ -42,7 +42,7 @@ export const CommentableCode = ({ review, file, text, hunks, range, extensions, 
 
   const blocks: CodeBlock[] = review.threads.flatMap(thread => {
     const { anchor } = thread
-    if ('testId' in anchor || anchor.file !== file || (range && !overlaps(anchor.range, range))) return []
+    if (!('file' in anchor) || anchor.file !== file || (range && !overlaps(anchor.range, range))) return []
     return {
       key: `thread-${thread.id}`,
       line: Math.min(anchor.range.end, range?.end ?? lines.length),

@@ -127,7 +127,10 @@ export const LineAnchorSchema = z.object({
 /** A thread anchored on a test of the review, opened by challenging it. */
 export const TestAnchorSchema = z.object({ testId: z.string().min(1) })
 
-export const AnchorSchema = z.union([LineAnchorSchema, TestAnchorSchema])
+/** A thread anchored on a whole text, diagram or image item of a review point. `title` is the item's title when the thread was opened. */
+export const ItemAnchorSchema = z.object({ pointId: z.string().min(1), item: z.int().min(0), title: z.string().min(1) })
+
+export const AnchorSchema = z.union([LineAnchorSchema, TestAnchorSchema, ItemAnchorSchema])
 
 export const MessageSchema = z.object({
   id: z.string().min(1),
@@ -174,6 +177,7 @@ export type ReviewPoint = z.infer<typeof ReviewPointSchema>
 export type TestEntry = z.infer<typeof TestEntrySchema>
 export type LineAnchor = z.infer<typeof LineAnchorSchema>
 export type TestAnchor = z.infer<typeof TestAnchorSchema>
+export type ItemAnchor = z.infer<typeof ItemAnchorSchema>
 export type Anchor = z.infer<typeof AnchorSchema>
 export type Verdict = TestEntry['verdict']
 export type Message = z.infer<typeof MessageSchema>

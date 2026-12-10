@@ -128,7 +128,7 @@ const codeSource = (row: PaneRow): { file: string; range: LineRange; marked?: Li
     return step && item?.kind === 'code' ? { file: item.file, range: item.range, marked: step.lines, chunk: true } : undefined
   }
   if (row.kind === 'test') return { file: row.test.file, range: row.test.range, chunk: false }
-  if (row.kind === 'thread' && !('testId' in row.thread.anchor)) return { file: row.thread.anchor.file, range: row.thread.anchor.range, marked: row.thread.anchor.range, chunk: false }
+  if (row.kind === 'thread' && 'file' in row.thread.anchor) return { file: row.thread.anchor.file, range: row.thread.anchor.range, marked: row.thread.anchor.range, chunk: false }
   return undefined
 }
 
