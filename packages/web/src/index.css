@@ -187,6 +187,69 @@
   }
 }
 @layer components {
+  .review-scan {
+    position: fixed;
+    inset-inline: 0;
+    top: 0;
+    z-index: 50;
+    height: 120px;
+    pointer-events: none;
+    background: linear-gradient(180deg, transparent, color-mix(in oklch, var(--primary) 12%, transparent) 85%, transparent);
+  }
+  .review-scan::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    bottom: 14px;
+    height: 2px;
+    background: var(--primary);
+    box-shadow: 0 0 12px 2px var(--primary);
+  }
+  .scan-flash {
+    animation: scan-flash 0.7s ease-out;
+  }
+  @keyframes scan-flash {
+    from {
+      background-color: color-mix(in oklch, var(--primary) 14%, transparent);
+      box-shadow: 0 0 0 2px var(--primary);
+    }
+    to {
+      box-shadow: 0 0 0 2px transparent;
+    }
+  }
+  .progress-sheen::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, oklch(1 0 0 / 0.65), transparent);
+    animation: progress-sheen 0.9s ease-out var(--sheen-delay, 0s) both;
+  }
+  @keyframes progress-sheen {
+    from {
+      transform: translateX(-120%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+  .review-done-in {
+    animation: review-done-in 0.5s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+  }
+  @keyframes review-done-in {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .scan-flash,
+    .progress-sheen::after,
+    .review-done-in {
+      animation: none;
+    }
+  }
   .diagram {
     --step: oklch(0.82 0.16 85);
   }

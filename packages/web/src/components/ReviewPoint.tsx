@@ -73,6 +73,7 @@ const ItemCard = ({ item, index, total, focused, reviewed, onCheck, subtitle, ac
     <section
       ref={ref}
       data-item={index}
+      data-scan
       aria-label={`Item ${index + 1} of ${total}: ${item.title}`}
       aria-current={focused || undefined}
       className={cn('grid scroll-mt-10 gap-4 rounded-2xl border bg-card p-6', focused && FOCUS_RING)}

@@ -1,14 +1,16 @@
 import { isItemReviewed, otherFiles, progress, rankedPoints, type Review, type ReviewFocus } from '@review-assistant/core'
 import { ChevronRight, Circle, CircleCheck } from 'lucide-react'
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
+import { useFinale } from '@/lib/finale'
 import { holdCurrentInView } from '@/lib/scroll'
 import { cn } from '@/lib/utils'
 import { api, useReview, useWorkspace } from '../api.ts'
-import { BrandLoader, BrandMark } from '../components/Brand.tsx'
+import { BrandApprove, BrandLoader, BrandMark } from '../components/Brand.tsx'
 import { CodeSettings } from '../components/CodeSettings.tsx'
 import { PeekCard } from '../components/FileCard.tsx'
 import { OtherFiles } from '../components/OtherFiles.tsx'
+import { ReviewDone } from '../components/ReviewDone.tsx'
 import { ReviewPoint } from '../components/ReviewPoint.tsx'
 import { TestList } from '../components/TestList.tsx'
 import { ThemeSwitch } from '../components/ThemeSwitch.tsx'
@@ -114,13 +116,14 @@ const FilePath = ({ path }: { path: string }) => (
   </span>
 )
 
-const Progress = ({ label, done, total }: { label: string; done: number; total: number }) => (
+/** A labelled progress bar. With `shine`, a light runs along it once, after `shineDelay` seconds. */
+const Progress = ({ label, done, total, shine = false, shineDelay = 0 }: { label: string; done: number; total: number; shine?: boolean; shineDelay?: number }) => (
   <div className="grid gap-1">
     <div className="flex justify-between text-xs">
       <span className="text-muted-foreground">{label}</span>
       <span className="tabular-nums">{`${done}/${total}`}</span>
     </div>
-    <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+    <div className={cn('relative h-1.5 overflow-hidden rounded-full bg-muted', shine && 'progress-sheen')} style={{ '--sheen-delay': `${shineDelay}s` } as CSSProperties}>
       <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
     </div>
   </div>
@@ -144,6 +147,8 @@ export const ReviewPage = () => {
   const [signal, setSignal] = useState<{ focus: ReviewFocus; count: number }>()
   const workspace = useWorkspace()
   const { navigation, peeks, closePeek } = useNavigation(workspace)
+  const finale = useFinale(state.status === 'ready' ? state.review : undefined)
+  const showsDone = finale.isDone && finale.stage === 'done'
 
   const act = (action: () => Promise<unknown>) => {
     setError(undefined)
@@ -284,6 +289,7 @@ export const ReviewPage = () => {
         type="button"
         aria-label={name}
         aria-current={isActive || undefined}
+        data-scan
         className={cn(
           'relative w-full rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-muted/60',
           isActive && 'bg-muted font-medium before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-primary hover:bg-muted',
@@ -303,7 +309,7 @@ export const ReviewPage = () => {
     <div className="flex h-screen flex-col">
       <header className="flex flex-wrap items-center gap-4 border-b px-6 py-3.5 text-sm">
         <span className="flex items-center gap-2.5">
-          <BrandMark className="size-6 text-primary" />
+          {showsDone ? <BrandApprove play={finale.celebrates} className="size-6 text-primary" /> : <BrandMark className="size-6 text-primary" />}
           <strong>{review.branch}</strong>
         </span>
         <span>{`points ${stats.points.done}/${stats.points.total} · tests ${stats.tests.done}/${stats.tests.total}`}</span>
@@ -324,8 +330,8 @@ export const ReviewPage = () => {
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <nav className="flex shrink-0 flex-col overflow-y-auto border-b bg-sidebar px-4 py-6 md:w-85 md:border-r md:border-b-0" aria-label="Review entries">
           <div className="grid gap-2.5 px-2">
-            <Progress label="Points reviewed" done={stats.points.done} total={stats.points.total} />
-            <Progress label="Tests judged" done={stats.tests.done} total={stats.tests.total} />
+            <Progress label="Points reviewed" done={stats.points.done} total={stats.points.total} shine={finale.celebrates} />
+            <Progress label="Tests judged" done={stats.tests.done} total={stats.tests.total} shine={finale.celebrates} shineDelay={0.15} />
           </div>
           <h3 className={SECTION_TITLE}>Review points</h3>
           <ul className="grid gap-0.5">
@@ -418,6 +424,7 @@ export const ReviewPage = () => {
         </nav>
         <main ref={holdCurrentInView} className="flex-1 overflow-y-auto px-6 py-10 md:px-12">
           <div className="mx-auto grid max-w-6xl gap-8">
+            {showsDone ? <ReviewDone review={review} celebrate={finale.celebrates} /> : null}
             {focus?.kind === 'test' ? (
               <TestList focusedTest={focus.id} challengeSignal={focusSignal} revealSignal={revealSignal} onJudge={test => judge(review, test)} review={review} files={files} navigation={navigation} act={act} />
             ) : (

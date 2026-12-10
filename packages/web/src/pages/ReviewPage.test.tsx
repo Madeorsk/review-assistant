@@ -466,6 +466,39 @@ describe('ReviewPage', () => {
     })
   })
 
+  describe('when the review is done', () => {
+    const judged = aReview().tests.map(test => ({ ...test, verdict: 'ok' as const }))
+    const done = () => aReview({ tests: judged, points: aReview().points.map(point => ({ ...point, reviewed: true })) })
+
+    it('closes a review finished on the page with what it went through', async () => {
+      review = aReview({ tests: judged })
+      render(<ReviewPage />)
+      await screen.findByRole('article', { name: 'Changes b' })
+      expect(screen.queryByRole('region', { name: 'Review done' })).not.toBeInTheDocument()
+
+      review = done()
+      await act(async () => eventSource.listeners.change())
+      const card = await screen.findByRole('region', { name: 'Review done' }, { timeout: 3000 })
+      await waitFor(() => expect(card).toHaveTextContent(/points reviewed\s*2.*tests judged\s*1.*threads solved\s*0/), { timeout: 3000 })
+    })
+
+    it('shows a review already done when the page opens', async () => {
+      review = done()
+      render(<ReviewPage />)
+      const card = await screen.findByRole('region', { name: 'Review done' })
+      expect(card).toHaveTextContent(/points reviewed\s*2.*tests judged\s*1/)
+    })
+
+    it('takes the card back when a point is unchecked', async () => {
+      review = done()
+      render(<ReviewPage />)
+      await screen.findByRole('region', { name: 'Review done' })
+      review = aReview({ tests: judged })
+      await act(async () => eventSource.listeners.change())
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Review done' })).not.toBeInTheDocument())
+    })
+  })
+
   it('tells that live comments need the Claude Code mod', async () => {
     render(<ReviewPage />)
     expect(await screen.findByText(/only while the Claude Code mod runs/)).toBeInTheDocument()
