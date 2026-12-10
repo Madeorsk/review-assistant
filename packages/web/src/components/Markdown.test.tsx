@@ -18,6 +18,12 @@ describe('Markdown', () => {
     await waitFor(() => expect(block.querySelector('.cm-line span')).toHaveTextContent('const'))
   })
 
+  it('colors the added and removed lines of a diff', async () => {
+    render(<Markdown source={['```diff', '@@ -1 +1 @@', '-old()', '+next()', '```'].join('\n')} />)
+    const block = screen.getByRole('region', { name: 'Code block' })
+    await waitFor(() => expect([...block.querySelectorAll('.cm-line > span')].map(span => span.textContent)).toEqual(['@@ -1 +1 @@', '-old()', '+next()']))
+  })
+
   it('shows the new code when the message changes', () => {
     const { rerender } = render(<Markdown source={source} />)
     rerender(<Markdown source={'```\nnext()\n```'} />)

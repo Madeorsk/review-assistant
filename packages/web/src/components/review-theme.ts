@@ -27,11 +27,14 @@ const highlight = HighlightStyle.define([
   { tag: [t.propertyName, t.attributeName], color: color('property') },
   { tag: [t.tagName, t.angleBracket], color: color('keyword') },
   { tag: [t.operator, t.punctuation, t.separator, t.bracket], color: color('punctuation') },
+  { tag: t.inserted, color: color('inserted') },
+  { tag: t.deleted, color: color('deleted') },
+  { tag: [t.meta, t.heading], color: color('comment'), fontWeight: 'bold' },
   { tag: t.invalid, color: color('fg'), textDecoration: 'underline wavy' },
 ])
 
 /**
  * The app's own code theme. Its colors are the `--code-*` CSS variables, so it follows the light or dark scheme of the page.
- * Syntax colors stay clear of green, red and yellow, kept for added lines, removed lines and walkthrough steps.
+ * Syntax colors stay clear of green, red and yellow, kept for added lines, removed lines and walkthrough steps, and for the lines of a diff.
  */
 export const reviewTheme = [editor, syntaxHighlighting(highlight)]

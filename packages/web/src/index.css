@@ -28,6 +28,8 @@
   --code-definition: oklch(0.25 0.06 277);
   --code-property: oklch(0.45 0.08 265);
   --code-punctuation: oklch(0.55 0.03 277);
+  --code-inserted: oklch(0.5 0.15 150);
+  --code-deleted: oklch(0.55 0.2 20);
   --background: oklch(1 0 0);
   --foreground: oklch(0.16 0.015 277);
   --card: oklch(1 0 0);
@@ -135,6 +137,8 @@
   --code-definition: oklch(0.96 0.02 277);
   --code-property: oklch(0.82 0.05 265);
   --code-punctuation: oklch(0.66 0.03 277);
+  --code-inserted: oklch(0.78 0.15 150);
+  --code-deleted: oklch(0.72 0.17 20);
   --background: oklch(0.15 0.012 277);
   --foreground: oklch(0.97 0.005 277);
   --card: oklch(0.19 0.016 277);
