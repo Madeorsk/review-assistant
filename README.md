@@ -166,6 +166,17 @@ It starts a small local server and links the review from the pane. The web view 
 
 Select lines in any code view to comment on exactly those lines.
 
+#### Go to definition
+
+Ctrl+click a name, or press **F12**, to jump to its definition. It works when the reviewed repo has a supported language server:
+
+| Language | Language server | Where it is looked for |
+| --- | --- | --- |
+| TypeScript, JavaScript | TypeScript 7 or later (`tsc --lsp`) | The repo's `node_modules/typescript` |
+| PHP | [Intelephense](https://intelephense.com) | The repo's `node_modules/.bin`, then your `PATH` |
+
+Each one starts once the page shows a file of its language. Install the project's dependencies first, like `composer install`, so definitions inside libraries resolve.
+
 ### 5. Talk with Claude
 
 <picture>
