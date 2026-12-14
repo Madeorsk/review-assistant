@@ -206,6 +206,28 @@ A thread shows when Claude is answering or applying a fix. When Claude proposes 
 
 The review is a JSON file in your repository, `.claude/code-review/<branch>.json`. Commit it to share a review, or ignore it to keep it local.
 
+Its earlier versions sit beside it, in `<branch>.history`. Claude can bring one back when a change goes wrong.
+
+## Settings
+
+Settings are JSON files. Ask Claude to change them, or edit them yourself:
+
+| File | Applies to |
+| --- | --- |
+| `.claude/code-review/<branch>.settings` | This review only |
+| `.claude/code-review/.settings.json` | Every review of the repo |
+| `~/.claude/code-review/settings.json` | Every repo you review |
+
+The first file that sets a value wins.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| `historySize` | How many earlier versions of the review are kept. `0` keeps none. | `10` |
+
+```json
+{ "historySize": 15 }
+```
+
 ## Development
 
 pnpm TypeScript monorepo:
