@@ -72,6 +72,7 @@ export const createAgentTools = (service: ReviewService) => [
   tool(
     'set_review_points',
     'Replace every ranked review point with the given ones. Points left out are deleted, with their checks; an empty list deletes them all. ' +
+      'To change some points, use update_review_points: it leaves the others alone. ' +
       'A point keeps its id and checks when given with its current title. The reply names the deleted points; restore_review undoes the call. Each point is one concern: a title, a short explanation, then ordered items of any kind: ' +
       'code (file, head-side range, note), diagram (SVG), image (repo path), text (Markdown), walkthrough (steps over the code items). Plain, short words only.',
     {
