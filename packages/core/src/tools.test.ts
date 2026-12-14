@@ -115,6 +115,52 @@ describe('agent tools', () => {
     expect(await call('restore_review', { revision: 9 })).toMatchObject({ isError: true, text: 'No revision 9 in the review history' })
   })
 
+  it('read the history size in effect: the narrowest scope setting it, else 10', async () => {
+    const { call } = setupService()
+    await call('start_review')
+    const historySize = async () => JSON.parse((await call('read_review_settings')).text).historySize
+    expect(await historySize()).toBe(10)
+    await call('set_review_settings', { scope: 'user', historySize: 7 })
+    expect(await historySize()).toBe(7)
+    await call('set_review_settings', { scope: 'repo', historySize: 5 })
+    expect(await historySize()).toBe(5)
+    expect((await call('set_review_settings', { scope: 'review', historySize: 2 })).text).toBe('Saved the review settings: {"historySize":2}.')
+    expect(await historySize()).toBe(2)
+    await call('set_review_settings', { scope: 'review', historySize: null })
+    expect(await historySize()).toBe(5)
+  })
+
+  it('store each scope in its own file', async () => {
+    const { call, files } = setupService()
+    await call('start_review')
+    for (const [scope, historySize] of [['review', 1], ['repo', 2], ['user', 3]] as const) await call('set_review_settings', { scope, historySize })
+    const { scopes } = JSON.parse((await call('read_review_settings')).text)
+    expect(scopes).toEqual([
+      { scope: 'review', path: '.claude/code-review/feat/x.settings', settings: { historySize: 1 } },
+      { scope: 'repo', path: '.claude/code-review/.settings.json', settings: { historySize: 2 } },
+      { scope: 'user', path: '/home/me/.claude/code-review/settings.json', settings: { historySize: 3 } },
+    ])
+    expect(JSON.parse(files.get('.claude/code-review/.settings.json')!)).toEqual({ historySize: 2 })
+  })
+
+  it('report a settings file it cannot read, and skip it for the history size', async () => {
+    const { call, files } = setupService()
+    await call('start_review')
+    await call('set_review_settings', { scope: 'user', historySize: 4 })
+    files.set('.claude/code-review/.settings.json', '{ "historySize": -1 }')
+    const { historySize, scopes } = JSON.parse((await call('read_review_settings')).text)
+    expect(historySize).toBe(4)
+    expect(scopes[1].error).toContain('Invalid settings in .claude/code-review/.settings.json')
+  })
+
+  it('keep as many versions to restore as the settings say', async () => {
+    const { call } = setupService()
+    await call('start_review')
+    await call('set_review_settings', { scope: 'review', historySize: 2 })
+    for (const title of ['A', 'B', 'C']) await call('set_review_points', { points: [{ ...point, title }] })
+    expect(JSON.parse((await call('list_review_history')).text).map((version: { points: string[] }) => version.points)).toEqual([['B'], ['A']])
+  })
+
   it('reject a test summary over 10 words as a tool error', async () => {
     const { call } = setupService()
     await call('start_review')

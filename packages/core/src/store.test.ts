@@ -31,12 +31,15 @@ describe('review store', () => {
     expect((await store.load('feat/login'))?.base).toBe('newer')
   })
 
-  it('keeps the versions each save replaces, up to the last 20', async () => {
-    const store = createReviewStore(createMemoryStorage().storage)
+  it.each([
+    ['the last 10 by default', undefined, [16, 17, 18, 19, 20, 21, 22, 23, 24, 25]],
+    ['the last historySize of them', async () => 3, [23, 24, 25]],
+    ['none at a historySize of 0', async () => 0, []],
+  ])('keeps the versions each save replaces: %s', async (_, historySize, revisions) => {
+    const store = createReviewStore(createMemoryStorage().storage, { historySize })
     let review = await store.save(aReview())
     for (let save = 0; save < 25; save++) review = await store.save(review)
-    const history = await store.loadHistory('feat/login')
-    expect(history.map(version => version.revision)).toEqual(Array.from({ length: 20 }, (_, index) => index + 6))
+    expect((await store.loadHistory('feat/login')).map(version => version.revision)).toEqual(revisions)
   })
 
   it('reads an unreadable history as empty', async () => {

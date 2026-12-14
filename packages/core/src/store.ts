@@ -1,5 +1,6 @@
 import { activityPath, type Activity } from './activity.ts'
 import { InvalidReviewError, parseReview, type Review } from './review.ts'
+import { DEFAULT_HISTORY_SIZE } from './settings.ts'
 
 /** File access a host provides to core. Paths are relative to the reviewed repo root, or absolute. */
 export type StoragePort = {
@@ -51,18 +52,16 @@ export const reviewPath = (branch: string) => `.claude/code-review/${branch}.jso
 /** Path of a branch's review history, beside its review file. */
 export const historyPath = (branch: string) => `.claude/code-review/${branch}.history`
 
-/** How many earlier versions of a review its history keeps. */
-export const HISTORY_SIZE = 20
-
 /**
  * Reads and writes review documents, one JSON file per branch.
  *
  * Every save bumps `revision`. Saving a review whose `revision` is not the one on disk
  * throws `RevisionConflictError`, so a stale copy never overwrites a newer one.
  * The check and the write are not atomic: two writers within the same instant can still race.
- * Each save also adds the version it replaces to the branch's history, which keeps the last `HISTORY_SIZE` of them.
+ * Each save also adds the version it replaces to the branch's history, which keeps the last `historySize(branch)` of them,
+ * `DEFAULT_HISTORY_SIZE` by default.
  */
-export const createReviewStore = (storage: StoragePort) => {
+export const createReviewStore = (storage: StoragePort, { historySize = async () => DEFAULT_HISTORY_SIZE }: { historySize?: (branch: string) => Promise<number> } = {}) => {
   const load = async (branch: string) => {
     const text = await storage.read(reviewPath(branch))
     if (text === undefined) return undefined
@@ -97,7 +96,10 @@ export const createReviewStore = (storage: StoragePort) => {
     const actual = onDisk?.revision ?? 0
     if (actual !== review.revision) throw new RevisionConflictError(review.branch, review.revision, actual)
     const saved = parseReview({ ...review, revision: review.revision + 1 })
-    if (onDisk) await storage.write(historyPath(review.branch), JSON.stringify([...(await loadHistory(review.branch)), onDisk].slice(-HISTORY_SIZE)))
+    if (onDisk) {
+      const size = await historySize(review.branch)
+      await storage.write(historyPath(review.branch), JSON.stringify(size ? [...(await loadHistory(review.branch)), onDisk].slice(-size) : []))
+    }
     await storage.write(reviewPath(review.branch), `${JSON.stringify(saved, null, 2)}\n`)
     return saved
   }

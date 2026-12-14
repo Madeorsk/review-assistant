@@ -16,11 +16,13 @@ import {
   type Thread,
   type Verdict,
 } from './review.ts'
+import { SETTINGS_SCOPES, type SettingsScope, type SettingsStore } from './settings.ts'
 import { ReviewNotFoundError, type ReviewStore } from './store.ts'
 import * as threads from './thread.ts'
 
 export type ServiceDeps = {
   store: ReviewStore
+  settings: SettingsStore
   git: GitReader
   /** Current time as an ISO 8601 string. */
   now: () => string
@@ -37,7 +39,7 @@ const sameRange = (a: LineRange, b: LineRange) => a.start === b.start && a.end =
  * Every operation on the current branch's review, for the agent and for the user.
  * Each call re-reads the checked-out branch, then loads, changes and saves the review atomically per revision.
  */
-export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => {
+export const createReviewService = ({ store, settings: settingsStore, git, now, newId }: ServiceDeps) => {
   const message = (text: string) => ({ id: newId(), text, at: now() })
 
   /**
@@ -163,6 +165,27 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     },
   }
 
+  /** The review settings of the checked-out branch, at the review, repo and user scopes. */
+  const settings = {
+    /** The history size in effect, and each scope's file with its settings, or the error reading it. */
+    read: async () => {
+      const branch = await git.currentBranch()
+      const scopes = await Promise.all(
+        SETTINGS_SCOPES.map(async scope => ({
+          scope,
+          path: (await settingsStore.pathOf(scope, branch)) ?? null,
+          ...(await settingsStore.load(scope, branch).then(
+            values => ({ settings: values }),
+            (error: Error) => ({ error: error.message }),
+          )),
+        })),
+      )
+      return { historySize: await settingsStore.historySize(branch), scopes }
+    },
+    /** Merges `change` into the settings of `scope`; a `null` value removes the setting. */
+    set: async (scope: SettingsScope, change: Parameters<SettingsStore['save']>[2]) => settingsStore.save(scope, await git.currentBranch(), change),
+  }
+
   /** What the agent has to act on: threads awaiting an answer and threads ready to fix. Drafts stay hidden until their batch is submitted. */
   const agentQueue = async () => {
     const review = await read()
@@ -252,7 +275,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     },
   }
 
-  return { read, readDiff, headCommit, readFileAtHead, readFileAtBase, changedAt, activity, start, setReviewPoints, history, restore, setTests, setNonCriticalFiles, agentQueue, agent, user }
+  return { read, readDiff, headCommit, readFileAtHead, readFileAtBase, changedAt, activity, start, setReviewPoints, history, restore, settings, setTests, setNonCriticalFiles, agentQueue, agent, user }
 }
 
 export type ReviewService = ReturnType<typeof createReviewService>

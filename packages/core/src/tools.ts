@@ -3,6 +3,7 @@ import { checkPlainText, checkSteps, ItemSchema, LineRangeSchema, ReviewPointFie
 import { queueInstructions, reviewInstructions } from './prompts.ts'
 import { reviewSlice } from './review-view.ts'
 import type { ReviewService } from './service.ts'
+import { DEFAULT_HISTORY_SIZE, SETTINGS_SCOPES } from './settings.ts'
 
 export type ToolResult = { text: string; isError?: boolean }
 
@@ -100,6 +101,23 @@ export const createAgentTools = (service: ReviewService) => [
     'Put back the review as it was at a revision from list_review_history. Replaces everything saved since, the user\'s checks and threads included. The restore can itself be undone.',
     { revision: z.int().min(1) },
     async ({ revision }) => `Restored revision ${revision}. ${await saved(service.restore(revision))}`,
+  ),
+  tool(
+    'read_review_settings',
+    'Read the review settings: the history size in effect, then each scope with its file and settings. Scopes, narrowest first, which wins: ' +
+      'review (this branch only), repo (every review of the repo), user (every repo of the user). Default history size: ' + DEFAULT_HISTORY_SIZE + '.',
+    {},
+    () => service.settings.read(),
+  ),
+  tool(
+    'set_review_settings',
+    'Change review settings at one scope: review (this branch only), repo (every review of the repo) or user (every repo of the user). ' +
+      'historySize: how many earlier versions restore_review can go back to, 0 for none; null removes it so a wider scope applies.',
+    {
+      scope: z.enum(SETTINGS_SCOPES),
+      historySize: z.int().min(0).nullable().optional(),
+    },
+    async ({ scope, ...change }) => `Saved the ${scope} settings: ${JSON.stringify(await service.settings.set(scope, change))}.`,
   ),
   tool(
     'set_tests',
