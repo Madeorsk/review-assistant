@@ -45,6 +45,10 @@ const tool = <Shape extends z.ZodRawShape>(
 /** The reply of a write: the saved revision, never the review itself, which can weigh tens of kilobytes. */
 const saved = async (write: Promise<{ revision: number }>) => `Saved, revision ${(await write).revision}.`
 
+/** The reply of a replacement: the saved revision, then what it removed, when anything, and how to undo it. */
+const undoable = (revision: number, removed?: string) =>
+  removed ? `Saved, revision ${revision}. ${removed}. To undo, restore_review revision ${revision - 1}.` : `Saved, revision ${revision}.`
+
 const threadId = z.string().describe('Id of the thread')
 const text = z.string().min(1)
 
@@ -87,8 +91,7 @@ export const createAgentTools = (service: ReviewService) => [
       const before = (await service.read())?.points ?? []
       const review = await service.setReviewPoints(points)
       const deleted = before.filter(old => !review.points.some(point => point.id === old.id)).map(point => point.title)
-      const saving = `Saved, revision ${review.revision}.`
-      return deleted.length ? `${saving} Deleted ${deleted.length} points: ${deleted.join(', ')}. To undo, restore_review revision ${review.revision - 1}.` : saving
+      return undoable(review.revision, deleted.length ? `Deleted ${deleted.length} points: ${deleted.join(', ')}` : undefined)
     },
   ),
   tool(
@@ -122,9 +125,16 @@ export const createAgentTools = (service: ReviewService) => [
   ),
   tool(
     'set_tests',
-    'Replace the tests of the review: changed tests and existing tests covering changed code. Summary of what it pins: 10 words max, only when the title is not enough.',
+    'Replace the tests of the review: changed tests and existing tests covering changed code. Summary of what it pins: 10 words max, only when the title is not enough. ' +
+      'A test sent back unchanged (file, range, title, summary) keeps its id and verdict. New or changed tests start unjudged. Tests left out are deleted. ' +
+      'To change some tests, use update_tests. The reply names the tests that lost their verdict; restore_review undoes the call.',
     { tests: z.array(TestEntrySchema.omit({ id: true, verdict: true })) },
-    ({ tests }) => saved(service.setTests(tests)),
+    async ({ tests }) => {
+      const before = (await service.read())?.tests ?? []
+      const review = await service.setTests(tests)
+      const dropped = before.filter(old => !review.tests.some(test => test.id === old.id)).map(test => test.title)
+      return undoable(review.revision, dropped.length ? `Deleted or changed ${dropped.length} tests, which lost their verdicts: ${dropped.join(', ')}` : undefined)
+    },
   ),
   tool(
     'set_non_critical_files',

@@ -161,6 +161,27 @@ describe('agent tools', () => {
     expect(JSON.parse((await call('list_review_history')).text).map((version: { points: string[] }) => version.points)).toEqual([['B'], ['A']])
   })
 
+  it('keep the verdicts of tests set again unchanged, and name the tests that lost theirs', async () => {
+    const { call, service } = setupService()
+    await call('start_review')
+    const works = { file: 'b.test.ts', range: { start: 1, end: 1 }, title: 'works' }
+    const fails = { file: 'b.test.ts', range: { start: 2, end: 2 }, title: 'fails' }
+    await call('set_tests', { tests: [works, fails] })
+    for (const test of (await service.read())!.tests) await service.user.setVerdict(test.id, 'ok')
+
+    const added = { file: 'b.test.ts', range: { start: 3, end: 3 }, title: 'added' }
+    expect((await call('set_tests', { tests: [works, fails, added] })).text).toBe('Saved, revision 5.')
+    expect((await service.read())!.tests.map(test => [test.title, test.verdict])).toEqual([
+      ['works', 'ok'],
+      ['fails', 'ok'],
+      ['added', 'none'],
+    ])
+
+    expect((await call('set_tests', { tests: [{ ...works, title: 'still works' }, added] })).text).toBe(
+      'Saved, revision 6. Deleted or changed 2 tests, which lost their verdicts: works, fails. To undo, restore_review revision 5.',
+    )
+  })
+
   it('reject a test summary over 10 words as a tool error', async () => {
     const { call } = setupService()
     await call('start_review')
