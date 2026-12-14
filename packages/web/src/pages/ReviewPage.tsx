@@ -426,7 +426,7 @@ export const ReviewPage = () => {
           <div className="mx-auto grid max-w-6xl gap-8">
             {showsDone ? <ReviewDone review={review} celebrate={finale.celebrates} /> : null}
             {focus?.kind === 'test' ? (
-              <TestList focusedTest={focus.id} challengeSignal={focusSignal} revealSignal={revealSignal} onJudge={test => judge(review, test)} review={review} files={files} navigation={navigation} act={act} />
+              <TestList focusedTest={focus.id} challengeSignal={focusSignal} revealSignal={revealSignal} onJudge={test => judge(review, test)} onFocus={id => setFocus({ kind: 'test', id })} review={review} files={files} navigation={navigation} act={act} />
             ) : (
               <div className="grid gap-40 pb-[50vh]">
                 {focus?.kind === 'point' && !focusedPoint ? <p className="text-muted-foreground">This point left the review.</p> : null}

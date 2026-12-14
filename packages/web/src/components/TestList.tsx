@@ -14,6 +14,8 @@ type Shared = {
   review: Review
   /** Called by a test's OK button in place of saving its verdict. */
   onJudge?: (test: TestEntry) => void
+  /** Called with the id of a test pressed while not focused. */
+  onFocus?: (testId: string) => void
   files: readonly DiffFile[]
   navigation: Navigation | undefined
   act: (action: () => Promise<unknown>) => void
@@ -50,11 +52,18 @@ const TestRow = ({
   const [isChallenging, setIsChallenging] = useState(false)
   const [showCode, setShowCode] = useState(false)
   const row = useRef<HTMLLIElement>(null)
+  const pressed = useRef(false)
+  const lastReveal = useRef(revealSignal)
   const threads = review.threads.filter(thread => 'testId' in thread.anchor && thread.anchor.testId === test.id)
   const label = `${test.file}:${test.range.start}-${test.range.end}`
 
+  /** A focus made by a press leaves the scroll where it is; a new `revealSignal` scrolls anyway. */
   useEffect(() => {
-    if (focused && row.current) return scrollIntoViewSteady(row.current, 'center')
+    const revealed = revealSignal !== lastReveal.current
+    lastReveal.current = revealSignal
+    const byPress = pressed.current
+    pressed.current = false
+    if (focused && row.current && (revealed || !byPress)) return scrollIntoViewSteady(row.current, 'center')
   }, [focused, revealSignal])
 
   useEffect(() => {
@@ -66,9 +75,14 @@ const TestRow = ({
       ref={row}
       aria-label={test.title}
       aria-current={focused || undefined}
+      onMouseDown={() => {
+        if (focused || !shared.onFocus) return
+        pressed.current = true
+        shared.onFocus(test.id)
+      }}
       className={cn(
         'grid scroll-mt-6 gap-2 rounded-xl border bg-card p-3 transition-opacity duration-200',
-        focused ? 'border-primary ring-2 ring-primary/40' : 'opacity-50 hover:opacity-90',
+        focused ? 'border-primary ring-2 ring-primary/40' : 'cursor-pointer opacity-50 hover:opacity-90',
       )}
     >
       <div className="flex flex-wrap items-start gap-x-3 gap-y-1">

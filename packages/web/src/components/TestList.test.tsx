@@ -67,6 +67,13 @@ describe('TestList', () => {
     expect(within(row('a stays 1')).getByRole('button', { name: 'OK' })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('focuses a test on press', async () => {
+    const onFocus = vi.fn()
+    render(<TestList review={review} focusedTest="t1" onFocus={onFocus} files={[]} navigation={undefined} act={action => void action()} />)
+    await userEvent.click(within(row('a stays 1')).getByText('a stays 1'))
+    expect(onFocus).toHaveBeenLastCalledWith('t2')
+  })
+
   it('challenges a test through the composer, live or batched', async () => {
     show()
     await userEvent.click(within(row('b is 3')).getByRole('button', { name: 'Challenge' }))
