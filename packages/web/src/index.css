@@ -185,6 +185,9 @@
   html {
     @apply font-sans;
   }
+  a {
+    @apply text-primary underline-offset-2 hover:underline;
+  }
 }
 @layer components {
   .review-scan {
