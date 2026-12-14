@@ -48,7 +48,7 @@ export const sweepScan = () => {
 }
 
 /**
- * The finale of a review: `isDone` once every point is reviewed and every test judged.
+ * The finale of a review: `isDone` once every point is reviewed and every test judged ok.
  * `celebrates` when that happens while the page is open, not for a review already done when it loads; it stays on until the review is undone.
  * While celebrating, `stage` is `shining` (the progress bars shine), then `scanning`, then `done`; straight `done` under reduced motion.
  */

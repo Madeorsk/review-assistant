@@ -75,7 +75,8 @@ describe('review view', () => {
 
   it.each([
     ['some point left', review, false],
-    ['every point reviewed and every test judged', { ...review, points: review.points.map(point => ({ ...point, reviewed: true })) }, true],
+    ['every point reviewed and every test ok', { ...review, points: review.points.map(point => ({ ...point, reviewed: true })), tests: review.tests.map(test => ({ ...test, verdict: 'ok' as const })) }, true],
+    ['a challenged test', { ...review, points: review.points.map(point => ({ ...point, reviewed: true })) }, false],
     ['a test left to judge', { ...review, points: review.points.map(point => ({ ...point, reviewed: true })), tests: review.tests.map(test => ({ ...test, verdict: 'none' as const })) }, false],
     ['no point at all', { ...review, points: [], tests: [] }, false],
   ])('tells a review with %s done: %s', (_, candidate, done) => {
