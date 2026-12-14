@@ -91,6 +91,23 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
       }),
     }))
 
+  /** Earlier versions of the review, newest first, each summed up by its point titles and its test and thread counts. */
+  const history = async () =>
+    (await store.loadHistory(await git.currentBranch()))
+      .map(version => ({ revision: version.revision, points: version.points.map(point => point.title), tests: version.tests.length, threads: version.threads.length }))
+      .reverse()
+
+  /**
+   * Puts back the review as it was at `revision`, one of `history()`, moved to the current HEAD.
+   * Replaces everything saved since, the user's checks and threads included. Saved as a new revision, so it can be undone the same way.
+   */
+  const restore = async (revision: number) => {
+    const branch = await git.currentBranch()
+    const version = (await store.loadHistory(branch)).find(candidate => candidate.revision === revision)
+    if (!version) throw new Error(`No revision ${revision} in the review history`)
+    return store.update(branch, () => followHead(version))
+  }
+
   const onPoint = (pointId: string, change: (point: ReviewPoint) => ReviewPoint) =>
     update(review => {
       if (!review.points.some(point => point.id === pointId)) throw new UnknownEntryError('review point', pointId)
@@ -235,7 +252,7 @@ export const createReviewService = ({ store, git, now, newId }: ServiceDeps) => 
     },
   }
 
-  return { read, readDiff, headCommit, readFileAtHead, readFileAtBase, changedAt, activity, start, setReviewPoints, setTests, setNonCriticalFiles, agentQueue, agent, user }
+  return { read, readDiff, headCommit, readFileAtHead, readFileAtBase, changedAt, activity, start, setReviewPoints, history, restore, setTests, setNonCriticalFiles, agentQueue, agent, user }
 }
 
 export type ReviewService = ReturnType<typeof createReviewService>

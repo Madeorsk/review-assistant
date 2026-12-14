@@ -87,6 +87,34 @@ describe('agent tools', () => {
     expect((await service.read())!.points[0]).toMatchObject({ id, reviewed: false })
   })
 
+  it('name the review points a replacement deletes, and how to undo it', async () => {
+    const { call } = setupService()
+    await call('start_review')
+    await call('set_review_points', { points: [point, { ...point, title: 'Other', rank: 2 }] })
+    expect((await call('set_review_points', { points: [] })).text).toBe('Saved, revision 3. Deleted 2 points: Uppercase, Other. To undo, restore_review revision 2.')
+    expect((await call('set_review_points', { points: [point] })).text).toBe('Saved, revision 4.')
+  })
+
+  it('restore a version from the history, with its ids and checks, as a new revision', async () => {
+    const { call, service } = setupService()
+    await call('start_review')
+    await call('set_review_points', { points: [point] })
+    const [{ id }] = (await service.read())!.points
+    await service.user.setReviewed(id, true)
+    await call('set_review_points', { points: [] })
+
+    const history = JSON.parse((await call('list_review_history')).text)
+    expect(history[0]).toEqual({ revision: 3, points: ['Uppercase'], tests: 0, threads: 0 })
+    expect((await call('restore_review', { revision: 3 })).text).toBe('Restored revision 3. Saved, revision 5.')
+    expect((await service.read())!.points.map(p => [p.id, p.reviewed])).toEqual([[id, true]])
+  })
+
+  it('refuse to restore a revision missing from the history', async () => {
+    const { call } = setupService()
+    await call('start_review')
+    expect(await call('restore_review', { revision: 9 })).toMatchObject({ isError: true, text: 'No revision 9 in the review history' })
+  })
+
   it('reject a test summary over 10 words as a tool error', async () => {
     const { call } = setupService()
     await call('start_review')

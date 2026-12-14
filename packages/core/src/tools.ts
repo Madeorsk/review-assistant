@@ -70,7 +70,8 @@ export const createAgentTools = (service: ReviewService) => [
   ),
   tool(
     'set_review_points',
-    'Replace the ranked review points. Each is one concern: a title, a short explanation, then ordered items of any kind: ' +
+    'Replace every ranked review point with the given ones. Points left out are deleted, with their checks; an empty list deletes them all. ' +
+      'A point keeps its id and checks when given with its current title. The reply names the deleted points; restore_review undoes the call. Each point is one concern: a title, a short explanation, then ordered items of any kind: ' +
       'code (file, head-side range, note), diagram (SVG), image (repo path), text (Markdown), walkthrough (steps over the code items). Plain, short words only.',
     {
       points: z.array(
@@ -80,7 +81,25 @@ export const createAgentTools = (service: ReviewService) => [
         }),
       ),
     },
-    ({ points }) => saved(service.setReviewPoints(points)),
+    async ({ points }) => {
+      const before = (await service.read())?.points ?? []
+      const review = await service.setReviewPoints(points)
+      const deleted = before.filter(old => !review.points.some(point => point.id === old.id)).map(point => point.title)
+      const saving = `Saved, revision ${review.revision}.`
+      return deleted.length ? `${saving} Deleted ${deleted.length} points: ${deleted.join(', ')}. To undo, restore_review revision ${review.revision - 1}.` : saving
+    },
+  ),
+  tool(
+    'list_review_history',
+    'List earlier versions of the review, newest first: revision, point titles, test and thread counts. Use it to find the version to restore after a bad change.',
+    {},
+    () => service.history(),
+  ),
+  tool(
+    'restore_review',
+    'Put back the review as it was at a revision from list_review_history. Replaces everything saved since, the user\'s checks and threads included. The restore can itself be undone.',
+    { revision: z.int().min(1) },
+    async ({ revision }) => `Restored revision ${revision}. ${await saved(service.restore(revision))}`,
   ),
   tool(
     'set_tests',
