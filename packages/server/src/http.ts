@@ -6,9 +6,9 @@ import { extname, isAbsolute, join, normalize } from 'node:path'
 import { z } from 'zod'
 import { AnchorSchema, ReviewNotFoundError, type ReviewService } from '@review-assistant/core'
 import { DEFAULT_HOST, isAllowedHost, urlHost } from './host.ts'
-import { attachLspRelay } from './lsp.ts'
+import { createLiveUpdates, reviewState } from './live.ts'
+import { createLspRelay, refuseUpgrade } from './lsp.ts'
 
-const CHANGE_POLL_MS = 1000
 const MAX_BODY_BYTES = 1024 * 1024
 
 /** Image files the web UI may show from the repo, by extension. */
@@ -81,15 +81,6 @@ const send = (response: ServerResponse, status: number, body: unknown) => {
   response.end(JSON.stringify(body))
 }
 
-/**
- * HTTP handler for the web UI: a JSON API over the review service, a server-sent event stream
- * emitting `change` whenever the review file changes or HEAD moves, and `activity` with the agent's current activity (or `null`)
- * on connection and whenever it changes, and the built web UI from `webRoot`.
- *
- * Routes: `GET /api/review` (its `head` is the current HEAD, matching the diff), `GET /api/file?path=[&at=base]`, `GET /api/image?path=` (from the working tree), `GET /api/events`, `POST /api/threads`,
- * `GET /api/workspace`, `POST /api/open`, `POST /api/threads/:id/{reply,validate,apply-now,solve}`, `POST /api/reviewed`, `POST /api/tests/:id/{verdict,challenge}`, `POST /api/batches`.
- * Call `close()` to stop the change polling.
- */
 /** What the web UI can do beyond the review: navigate code through a language server, open files in the user's editor. */
 export type WorkspaceOptions = {
   /** Absolute path of the repo root. */
@@ -107,42 +98,23 @@ export const editorCommand = (template: string, file: string, line: number) =>
     .split(/\s+/)
     .map(arg => arg.replaceAll('{file}', file).replaceAll('{line}', String(line)))
 
-/** Answers the API and web UI requests. `host` is the one name besides localhost and IP addresses that the `Host` header may hold. */
-export const createHttpHandler = (service: ReviewService, options: { webRoot?: string; workspace?: WorkspaceOptions; host?: string } = {}) => {
-  const listeners = new Set<ServerResponse>()
-  let lastChange: string | undefined
-  let lastActivity: number | undefined
-  const sendActivity = async (targets: Iterable<ServerResponse>) => {
-    const activity = (await service.activity.read().catch(() => undefined)) ?? null
-    for (const target of targets) target.write(`event: activity\ndata: ${JSON.stringify(activity)}\n\n`)
-  }
-  const timer = setInterval(async () => {
-    if (!listeners.size) return
-    const [changedAt, head, activityAt] = await Promise.all([
-      service.changedAt().catch(() => undefined),
-      service.headCommit().catch(() => undefined),
-      service.activity.changedAt().catch(() => undefined),
-    ])
-    if (activityAt !== lastActivity) {
-      lastActivity = activityAt
-      await sendActivity(listeners)
-    }
-    const changed = `${changedAt}:${head}`
-    if (changed === lastChange) return
-    lastChange = changed
-    for (const listener of listeners) listener.write('event: change\ndata: {}\n\n')
-  }, CHANGE_POLL_MS)
-
+/**
+ * Answers the API and web UI requests: a JSON API over the review service, and the built web UI from `webRoot`.
+ * `host` is the one name besides localhost and IP addresses that the `Host` header may hold. `onWrite` runs after each successful write.
+ *
+ * Routes: `GET /api/review` (its `head` is the current HEAD, matching the diff), `GET /api/file?path=[&at=base]`, `GET /api/image?path=` (from the working tree), `POST /api/threads`,
+ * `GET /api/workspace`, `POST /api/open`, `POST /api/threads/:id/{reply,validate,apply-now,solve}`, `POST /api/reviewed`, `POST /api/tests/:id/{verdict,challenge}`, `POST /api/batches`.
+ */
+export const createHttpHandler = (service: ReviewService, options: { webRoot?: string; workspace?: WorkspaceOptions; host?: string; onWrite?: () => void } = {}) => {
   const api = async (request: IncomingMessage, response: ServerResponse, url: URL) => {
     const route = `${request.method} ${url.pathname}`
     const thread = url.pathname.match(/^\/api\/threads\/([^/]+)\/(reply|validate|apply-now|solve)$/)
     const test = url.pathname.match(/^\/api\/tests\/([^/]+)\/(verdict|challenge)$/)
 
     if (route === 'GET /api/review') {
-      const review = await service.read()
-      if (!review) throw new HttpError(404, 'No review for this branch. Run /code-review-start in Claude Code.')
-      const [files, head] = await Promise.all([service.readDiff(), service.headCommit()])
-      return send(response, 200, { review: { ...review, head }, files })
+      const state = await reviewState(service)
+      if (state.type === 'missing') throw new HttpError(404, state.message)
+      return send(response, 200, { review: state.review, files: state.files })
     }
     if (route === 'GET /api/file') {
       const path = url.searchParams.get('path')
@@ -178,14 +150,6 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
       const [command, ...args] = editorCommand(options.workspace.editor, join(options.workspace.root, file), line)
       spawn(command, args, { cwd: options.workspace.root, detached: true, stdio: 'ignore' }).on('error', () => undefined).unref()
       return send(response, 200, { ok: true })
-    }
-    if (route === 'GET /api/events') {
-      response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
-      response.write(': connected\n\n')
-      listeners.add(response)
-      void sendActivity([response])
-      request.on('close', () => listeners.delete(response))
-      return
     }
     if (route === 'POST /api/threads') {
       const body = parse(CommentBody, await readJson(request))
@@ -241,8 +205,9 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
     try {
       if (!isAllowedHost(request, options.host ?? DEFAULT_HOST)) throw new HttpError(403, 'Host not allowed')
       if (request.method !== 'GET' && request.method !== 'HEAD' && !isJson(request)) throw new HttpError(415, 'Writes need Content-Type: application/json')
-      if (url.pathname.startsWith('/api/')) await api(request, response, url)
-      else await asset(response, url.pathname)
+      if (!url.pathname.startsWith('/api/')) return await asset(response, url.pathname)
+      await api(request, response, url)
+      if (request.method === 'POST') options.onWrite?.()
     } catch (error) {
       if (error instanceof HttpError) return send(response, error.status, { error: error.message })
       if (error instanceof ReviewNotFoundError) return send(response, 404, { error: error.message })
@@ -250,17 +215,14 @@ export const createHttpHandler = (service: ReviewService, options: { webRoot?: s
     }
   }
 
-  const close = () => {
-    clearInterval(timer)
-    for (const listener of listeners) listener.end()
-  }
-
-  return { handle, close }
+  return { handle }
 }
 
 /**
  * Serves the web UI on `host` (default 127.0.0.1), from `port` or the next free one among the following 20.
- * With `lsp`, also relays WebSocket `/lsp/<language>` to the language servers `lsp.servers` started in `lsp.cwd`, the repo root; see `attachLspRelay`.
+ * Pushes live review updates over WebSocket `/api/live`; see `createLiveUpdates`.
+ * With `lsp`, also relays WebSocket `/lsp/<language>` to the language servers `lsp.servers` started in `lsp.cwd`, the repo root; see `createLspRelay`.
+ * Upgrades whose `Host` header is not localhost, an IP address or `host` are refused with 403, and on other paths with 404.
  * `editor` is the command `POST /api/open` runs; see `editorCommand`.
  * Resolves the URL, on 127.0.0.1 when `host` is a wildcard such as 0.0.0.0, and a `close()` stopping everything.
  */
@@ -270,9 +232,18 @@ export const startHttpServer = async (
 ) => {
   const host = options.host || DEFAULT_HOST
   const workspace = options.lsp && { root: options.lsp.cwd, navigation: Object.keys(options.lsp.servers), editor: options.editor }
-  const handler = createHttpHandler(service, { webRoot: options.webRoot, workspace, host })
+  const live = createLiveUpdates(service)
+  const handler = createHttpHandler(service, { webRoot: options.webRoot, workspace, host, onWrite: live.notify })
   const server = createServer((request, response) => void handler.handle(request, response))
-  const relay = options.lsp && attachLspRelay(server, { ...options.lsp, host })
+  const relay = options.lsp && createLspRelay(options.lsp)
+  server.on('upgrade', (request, socket, head) => {
+    const { pathname } = new URL(request.url ?? '/', 'http://localhost')
+    if (!isAllowedHost(request, host)) return refuseUpgrade(socket, '403 Forbidden')
+    if (pathname === '/api/live') return live.upgrade(request, socket, head)
+    if (relay && pathname.startsWith('/lsp/')) return relay.upgrade(request, socket, head)
+    refuseUpgrade(socket, '404 Not Found')
+  })
+  await live.ready
   const listen = (port: number) =>
     new Promise<number>((resolve, reject) => {
       server.once('error', reject)
@@ -287,14 +258,18 @@ export const startHttpServer = async (
     try {
       port = await listen(candidate)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || candidate >= options.port + 20 || options.port === 0) throw error
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || candidate >= options.port + 20 || options.port === 0) {
+        live.close()
+        relay?.close()
+        throw error
+      }
     }
   }
   return {
     url: `http://${urlHost(host)}:${port}/`,
     close: () =>
       new Promise<void>(resolve => {
-        handler.close()
+        live.close()
         relay?.close()
         server.close(() => resolve())
       }),

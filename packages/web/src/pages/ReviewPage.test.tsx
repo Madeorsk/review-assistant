@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EditorView } from '@codemirror/view'
+import { lastSocket } from '../testing/fake-socket.ts'
 import { ReviewPage } from './ReviewPage.tsx'
 
 const at = '2026-11-28T10:00:00.000Z'
@@ -34,7 +35,6 @@ const files = parseDiff(
 
 let review: Review | undefined
 let requests: { method: string; path: string; body: unknown }[]
-let eventSource: { listeners: Record<string, () => void>; close: () => void }
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
@@ -50,19 +50,6 @@ beforeEach(() => {
     if (input === '/api/batches' && !review?.threads.some(t => t.status === 'draft')) return json(409, { error: 'No batched comment to submit' })
     return json(200, { ok: true })
   })
-  vi.stubGlobal(
-    'EventSource',
-    class {
-      listeners: Record<string, () => void> = {}
-      constructor() {
-        eventSource = this
-      }
-      addEventListener(name: string, listener: () => void) {
-        this.listeners[name] = listener
-      }
-      close() {}
-    },
-  )
 })
 
 afterEach(() => {
@@ -222,11 +209,11 @@ describe('ReviewPage', () => {
     expect(posts().at(-1)).toMatchObject({ path: '/api/batches' })
   })
 
-  it('reloads the review when the server reports a change', async () => {
+  it('shows the review the server pushes', async () => {
     render(<ReviewPage />)
     await screen.findByText('points 1/2 · tests 0/1')
     review = aReview({ points: aReview().points.map(point => ({ ...point, reviewed: true })) })
-    await act(async () => eventSource.listeners.change())
+    await act(async () => lastSocket().push({ type: 'review', review, files }))
     expect(await screen.findByText('points 2/2 · tests 0/1')).toBeInTheDocument()
   })
 
@@ -243,7 +230,7 @@ describe('ReviewPage', () => {
     review = aReview({ threads: [question] })
     render(<ReviewPage />)
     const status = within(await screen.findByRole('article', { name: 'Thread on src/a.ts:2-2' })).getByRole('status')
-    const stream = (data: unknown) => act(async () => (eventSource.listeners.activity as (event: { data: string }) => void)({ data: JSON.stringify(data) }))
+    const stream = (activity: unknown) => act(async () => lastSocket().push({ type: 'activity', activity }))
     await stream({ text: 'Reading src/a.ts', at })
     expect(status).toHaveTextContent('Claude is answering…Reading src/a.ts')
     await stream(null)
@@ -477,7 +464,7 @@ describe('ReviewPage', () => {
       expect(screen.queryByRole('region', { name: 'Review done' })).not.toBeInTheDocument()
 
       review = done()
-      await act(async () => eventSource.listeners.change())
+      await act(async () => lastSocket().push({ type: 'review', review, files }))
       const card = await screen.findByRole('region', { name: 'Review done' }, { timeout: 3000 })
       await waitFor(() => expect(card).toHaveTextContent(/points reviewed\s*2.*tests judged\s*1.*threads solved\s*0/), { timeout: 3000 })
     })
@@ -494,7 +481,7 @@ describe('ReviewPage', () => {
       render(<ReviewPage />)
       await screen.findByRole('region', { name: 'Review done' })
       review = aReview({ tests: judged })
-      await act(async () => eventSource.listeners.change())
+      await act(async () => lastSocket().push({ type: 'review', review, files }))
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Review done' })).not.toBeInTheDocument())
     })
   })

@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process'
 import { access, constants, readFile } from 'node:fs/promises'
-import type { Server } from 'node:http'
+import type { IncomingMessage } from 'node:http'
 import { delimiter, join } from 'node:path'
+import type { Duplex } from 'node:stream'
 import { WebSocketServer } from 'ws'
-import { DEFAULT_HOST, isAllowedHost } from './host.ts'
 
 const MIN_TYPESCRIPT_MAJOR = 7
 const HEADER_END = '\r\n\r\n'
@@ -71,23 +71,23 @@ export const createFrameReader = (onMessage: (body: string) => void) => {
 /** A message body framed with its `Content-Length` header, as language servers read them. */
 export const frame = (body: string) => `Content-Length: ${Buffer.byteLength(body)}${HEADER_END}${body}`
 
+/** Ends an upgrade request with an HTTP `status` such as `404 Not Found`. */
+export const refuseUpgrade = (socket: Duplex, status: string) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`)
+
 /**
- * Serves WebSocket `/lsp/<language>` on `server`: each connection gets its own process of the language server `servers[language]`,
+ * Serves WebSocket `/lsp/<language>` through `upgrade`, called with upgrade requests on that path whose `Host` was checked:
+ * each connection gets its own process of the language server `servers[language]`,
  * started in `cwd`, killed when the socket closes, and closing the socket when it exits.
- * Each WebSocket message is one JSON-RPC message body, both ways.
- * Upgrades whose `Host` header is not localhost, an IP address or `host` are refused with 403, and with 404 for a language with no server.
+ * Each WebSocket message is one JSON-RPC message body, both ways. A path naming no language with a server is refused with 404.
  */
-export const attachLspRelay = (server: Server, options: { cwd: string; servers: Record<string, string[]>; host?: string }) => {
+export const createLspRelay = (options: { cwd: string; servers: Record<string, string[]> }) => {
   const sockets = new WebSocketServer({ noServer: true })
-  server.on('upgrade', (request, socket, head) => {
-    const refuse = (status: string) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`)
+  const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     const language = /^\/lsp\/([a-z]+)$/.exec(new URL(request.url ?? '/', 'http://localhost').pathname)?.[1]
-    if (!language) return refuse('404 Not Found')
-    if (!isAllowedHost(request, options.host ?? DEFAULT_HOST)) return refuse('403 Forbidden')
-    const command = Object.hasOwn(options.servers, language) ? options.servers[language] : undefined
-    if (!command) return refuse('404 Not Found')
+    const command = language && Object.hasOwn(options.servers, language) ? options.servers[language] : undefined
+    if (!command) return refuseUpgrade(socket, '404 Not Found')
     sockets.handleUpgrade(request, socket, head, ws => sockets.emit('connection', ws, command))
-  })
+  }
 
   sockets.on('connection', (ws, command: string[]) => {
     const [executable, ...args] = command
@@ -102,6 +102,7 @@ export const attachLspRelay = (server: Server, options: { cwd: string; servers: 
   })
 
   return {
+    upgrade,
     close: () => {
       for (const client of sockets.clients) client.terminate()
       sockets.close()

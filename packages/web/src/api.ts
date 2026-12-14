@@ -73,8 +73,31 @@ const subscribeActivity = (listener: () => void) => {
   return () => activityListeners.delete(listener)
 }
 
-/** What Claude is doing right now, e.g. `Reading src/a.ts`, as the server streams it to `useReview`; `null` between turns. */
+/** What Claude is doing right now, e.g. `Reading src/a.ts`, as the server pushes it to `useReview`; `null` between turns. */
 export const useActivity = () => useSyncExternalStore(subscribeActivity, () => activity)
+
+/** The live connection: `connecting` before it first opens, `reconnecting` once lost, `offline` when lost for `OFFLINE_AFTER_MS`. */
+export type LiveStatus = 'connecting' | 'live' | 'reconnecting' | 'offline'
+
+/** Waits before each new attempt after a lost connection, the last one repeating. */
+const RETRY_MS = [250, 500, 1000, 2000, 4000]
+const OFFLINE_AFTER_MS = 10_000
+
+let liveStatus: LiveStatus = 'connecting'
+const liveListeners = new Set<() => void>()
+
+const setLiveStatus = (next: LiveStatus) => {
+  liveStatus = next
+  for (const listener of liveListeners) listener()
+}
+
+const subscribeLive = (listener: () => void) => {
+  liveListeners.add(listener)
+  return () => liveListeners.delete(listener)
+}
+
+/** The state of the live connection `useReview` holds. */
+export const useLiveStatus = () => useSyncExternalStore(subscribeLive, () => liveStatus)
 
 export type ReviewState =
   | { status: 'loading' }
@@ -82,9 +105,20 @@ export type ReviewState =
   | { status: 'error'; message: string }
   | { status: 'ready'; review: Review; files: DiffFile[] }
 
+/** What the server pushes on `/api/live`. */
+type LiveMessage =
+  | { type: 'review'; review: Review; files: DiffFile[] }
+  | { type: 'missing' | 'error'; message: string }
+  | { type: 'activity'; activity: Activity | null }
+
+/** `next`, unless it is an older revision of the review shown: answers to reloads and pushes can cross. */
+const newer = (current: ReviewState, next: ReviewState) =>
+  current.status === 'ready' && next.status === 'ready' && next.review.branch === current.review.branch && next.review.revision < current.review.revision ? current : next
+
 /**
- * The branch review, reloaded whenever the server reports a change of the review file, and when its event stream reconnects.
- * `reload()` fetches it again at once, e.g. after an action. Only the latest reload's answer is kept, whatever order answers arrive in.
+ * The branch review, pushed by the server over WebSocket `/api/live` on every change, with the agent's activity.
+ * A lost connection is opened again, at once when the page shows again, and each new connection starts with the whole review.
+ * `reload()` fetches it at once over HTTP, e.g. after an action. An older revision never replaces a newer one.
  */
 export const useReview = () => {
   const [state, setState] = useState<ReviewState>({ status: 'loading' })
@@ -99,19 +133,52 @@ export const useReview = () => {
       const message = error instanceof Error ? error.message : String(error)
       next = error instanceof ApiError && error.status === 404 ? { status: 'missing', message } : { status: 'error', message }
     }
-    if (request === latest.current) setState(next)
+    if (request === latest.current) setState(current => newer(current, next))
   }, [])
   useEffect(() => {
     void reload()
-    const events = new EventSource('/api/events')
-    let hasConnected = false
-    events.addEventListener('open', () => {
-      if (hasConnected) void reload()
-      hasConnected = true
-    })
-    events.addEventListener('change', () => void reload())
-    events.addEventListener('activity', event => setActivity(JSON.parse((event as MessageEvent<string>).data)))
-    return () => events.close()
+    setLiveStatus('connecting')
+    let socket: WebSocket | undefined
+    let attempt = 0
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let offline: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    const connect = () => {
+      clearTimeout(retry)
+      const opened = new WebSocket(new URL('/api/live', window.location.href.replace(/^http/, 'ws')))
+      socket = opened
+      opened.onopen = () => {
+        attempt = 0
+        clearTimeout(offline)
+        setLiveStatus('live')
+      }
+      opened.onmessage = event => {
+        const message = JSON.parse(String(event.data)) as LiveMessage
+        if (message.type === 'activity') return setActivity(message.activity)
+        const next: ReviewState = message.type === 'review' ? { status: 'ready', review: message.review, files: message.files } : { status: message.type, message: message.message }
+        setState(current => newer(current, next))
+      }
+      opened.onclose = () => {
+        if (stopped || socket !== opened) return
+        if (liveStatus === 'live' || liveStatus === 'connecting') {
+          setLiveStatus('reconnecting')
+          offline = setTimeout(() => setLiveStatus('offline'), OFFLINE_AFTER_MS)
+        }
+        retry = setTimeout(connect, RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)])
+      }
+    }
+    const onShow = () => {
+      if (document.visibilityState === 'visible' && socket?.readyState === WebSocket.CLOSED) connect()
+    }
+    connect()
+    document.addEventListener('visibilitychange', onShow)
+    return () => {
+      stopped = true
+      clearTimeout(retry)
+      clearTimeout(offline)
+      document.removeEventListener('visibilitychange', onShow)
+      socket?.close()
+    }
   }, [reload])
   return { state, reload }
 }

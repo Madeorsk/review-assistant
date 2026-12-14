@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, useFileText, useReview } from './api.ts'
+import { api, useActivity, useFileText, useLiveStatus, useReview } from './api.ts'
+import { FakeSocket, lastSocket } from './testing/fake-socket.ts'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -25,7 +26,7 @@ describe('api', () => {
 })
 
 describe('useReview', () => {
-  const review = (revision: number) => ({ branch: 'feat/x', base: 'b', head: 'h', points: [], tests: [], nonCriticalFiles: [], threads: [], batches: [], revision })
+  const review = (revision: number, branch = 'feat/x') => ({ branch, base: 'b', head: 'h', points: [], tests: [], nonCriticalFiles: [], threads: [], batches: [], revision })
 
   const setup = () => {
     const responses: ((revision: number) => void)[] = []
@@ -33,39 +34,63 @@ describe('useReview', () => {
       'fetch',
       () => new Promise<Response>(resolve => responses.push(revision => resolve(new Response(JSON.stringify({ review: review(revision), files: [] }), { status: 200 })))),
     )
-    const listeners: Record<string, () => void> = {}
-    vi.stubGlobal(
-      'EventSource',
-      class {
-        addEventListener(name: string, listener: () => void) {
-          listeners[name] = listener
-        }
-        close() {}
-      },
-    )
-    const hook = renderHook(() => useReview())
+    const hook = renderHook(() => ({ ...useReview(), live: useLiveStatus(), activity: useActivity() }))
     const revision = () => {
       const { state } = hook.result.current
       return state.status === 'ready' ? state.review.revision : undefined
     }
-    return { responses, listeners, revision }
+    return { hook, responses, revision }
   }
 
-  it('keeps the newest review when an older reload answers last', async () => {
-    const { responses, listeners, revision } = setup()
-    act(() => listeners.change())
-    await act(async () => responses[1](3))
-    await act(async () => responses[0](2))
-    expect(revision()).toBe(3)
+  it('shows each review the server pushes, and the agent activity', async () => {
+    const { hook, revision } = setup()
+    act(() => lastSocket().open())
+    act(() => lastSocket().push({ type: 'review', review: review(4), files: [] }))
+    expect(revision()).toBe(4)
+    act(() => lastSocket().push({ type: 'activity', activity: { text: 'Reading a.ts', at: 'now' } }))
+    expect(hook.result.current.activity).toMatchObject({ text: 'Reading a.ts' })
+    act(() => lastSocket().push({ type: 'missing', message: 'No review' }))
+    expect(hook.result.current.state).toEqual({ status: 'missing', message: 'No review' })
   })
 
-  it('reloads when the event stream reconnects, not on its first connection', async () => {
-    const { responses, listeners, revision } = setup()
-    act(() => listeners.open())
-    expect(responses).toHaveLength(1)
-    act(() => listeners.open())
-    await act(async () => responses[1](5))
-    expect(revision()).toBe(5)
+  it('keeps the newest revision when an older answer arrives last, but takes another branch\'s review', async () => {
+    const { hook, responses, revision } = setup()
+    act(() => lastSocket().push({ type: 'review', review: review(3), files: [] }))
+    await act(async () => responses[0](2))
+    expect(revision()).toBe(3)
+    act(() => lastSocket().push({ type: 'review', review: review(1, 'feat/y'), files: [] }))
+    expect(hook.result.current.state).toMatchObject({ review: { branch: 'feat/y', revision: 1 } })
+  })
+
+  it('opens a new connection after losing it, saying so until it is back', async () => {
+    vi.useFakeTimers()
+    try {
+      const { hook } = setup()
+      expect(hook.result.current.live).toBe('connecting')
+      act(() => lastSocket().open())
+      expect(hook.result.current.live).toBe('live')
+
+      act(() => lastSocket().drop())
+      expect(hook.result.current.live).toBe('reconnecting')
+      act(() => vi.advanceTimersByTime(250))
+      expect(FakeSocket.opened).toHaveLength(2)
+      act(() => lastSocket().drop())
+      act(() => vi.advanceTimersByTime(10_000))
+      expect(hook.result.current.live).toBe('offline')
+
+      act(() => lastSocket().open())
+      expect(hook.result.current.live).toBe('live')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('opens a new connection at once when the page shows again', () => {
+    setup()
+    act(() => lastSocket().drop())
+    expect(FakeSocket.opened).toHaveLength(1)
+    act(() => document.dispatchEvent(new Event('visibilitychange')))
+    expect(FakeSocket.opened).toHaveLength(2)
   })
 })
 

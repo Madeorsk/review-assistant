@@ -4,6 +4,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WebSocket } from 'ws'
 import { createGitRepo } from '@review-assistant/core/testing'
 import { startHttpServer } from './http.ts'
 import { createNodeService } from './services.ts'
@@ -170,59 +171,91 @@ describe('HTTP API', () => {
     expect(body.batch.threadIds).toEqual([threadId])
     expect((await service.read())!.threads[0].status).toBe('open')
   })
-
-  it('streams a change event when the review file changes', async () => {
-    const { web, service } = await setup()
-    await service.start()
-    const response = await fetch(new URL('/api/events', web.url))
-    const reader = response.body!.getReader()
-    const decoder = new TextDecoder()
-    let received = ''
-    const changed = (async () => {
-      while (!received.includes('event: change')) received += decoder.decode((await reader.read()).value)
-    })()
-    await service.user.comment({ anchor, kind: 'live', text: 'ping' })
-    await changed
-    await reader.cancel()
-    expect(received).toContain('event: change')
-  }, 5000)
-
-  it('streams a change event when a commit moves HEAD, the review file untouched', async () => {
-    const { web, service, repo } = await setup()
-    await service.start()
-    const response = await fetch(new URL('/api/events', web.url))
-    const reader = response.body!.getReader()
-    const decoder = new TextDecoder()
-    const nextChange = async () => {
-      let received = ''
-      while (!received.includes('event: change')) received += decoder.decode((await reader.read()).value)
-    }
-    await nextChange()
-    repo.commit({ 'a.ts': 'three\n' })
-    await nextChange()
-    await reader.cancel()
-  }, 5000)
 })
 
-describe('activity stream', () => {
-  it('streams the agent activity on connection, then each time it changes', async () => {
+/** A client of `/api/live` on `web`: `next` resolves the next message of `type` passing `matches`, including ones already received. */
+const openLive = async (web: { url: string }, options: { host?: string } = {}) => {
+  const socket = new WebSocket(`ws://${new URL(web.url).host}/api/live`, { headers: options.host ? { host: options.host } : undefined })
+  const received: any[] = []
+  const waiting: (() => void)[] = []
+  socket.on('message', data => {
+    received.push(JSON.parse(data.toString()))
+    for (const wake of waiting.splice(0)) wake()
+  })
+  await new Promise((resolve, reject) => {
+    socket.once('open', resolve)
+    socket.once('error', reject)
+  })
+  closers.push(async () => socket.terminate())
+  const next = async (type: string, matches: (message: any) => boolean = () => true): Promise<any> => {
+    for (;;) {
+      const index = received.findIndex(message => message.type === type && matches(message))
+      if (index >= 0) return received.splice(0, index + 1).at(-1)
+      await new Promise<void>(resolve => waiting.push(resolve))
+    }
+  }
+  return { socket, next }
+}
+
+describe('live updates', () => {
+  it('sends the review and the activity on connection', async () => {
     const { web, service } = await setup()
     await service.start()
-    const response = await fetch(new URL('/api/events', web.url))
-    const reader = response.body!.getReader()
-    const decoder = new TextDecoder()
-    let received = ''
-    const nextActivity = async () => {
-      while (!/event: activity\ndata: .*\n\n/.test(received)) received += decoder.decode((await reader.read()).value)
-      const [whole, data] = received.match(/event: activity\ndata: (.*)\n\n/)!
-      received = received.slice(received.indexOf(whole) + whole.length)
-      return JSON.parse(data)
-    }
-    expect(await nextActivity()).toBeNull()
-    await service.activity.set('Reading a.ts')
-    expect(await nextActivity()).toMatchObject({ text: 'Reading a.ts' })
-    await reader.cancel()
+    const live = await openLive(web)
+    expect((await live.next('review')).review).toMatchObject({ branch: 'feat/x', revision: 1 })
+    expect((await live.next('activity')).activity).toBeNull()
+  })
+
+  it('says the branch has no review, then sends the review once started', async () => {
+    const { web, service } = await setup()
+    const live = await openLive(web)
+    expect((await live.next('missing')).message).toContain('/code-review-start')
+    await service.start()
+    expect((await live.next('review')).review.revision).toBe(1)
   }, 5000)
+
+  it('pushes the review after a write through the API', async () => {
+    const { web, service, call } = await setup()
+    await service.start()
+    const live = await openLive(web)
+    await live.next('review')
+    await call('/api/threads', { method: 'POST', body: { anchor, kind: 'live', text: 'ping' } })
+    expect((await live.next('review', message => message.review.threads.length === 1)).review.threads[0].messages[0].text).toBe('ping')
+  }, 5000)
+
+  it('pushes the review when another process writes it, like the agent', async () => {
+    const { web, service, repo } = await setup()
+    await service.start()
+    const live = await openLive(web)
+    await live.next('review')
+    await createNodeService(repo.dir).user.comment({ anchor, kind: 'live', text: 'from the agent' })
+    expect((await live.next('review', message => message.review.threads.length === 1)).review.threads[0].messages[0].text).toBe('from the agent')
+  }, 5000)
+
+  it('pushes the review when a commit moves HEAD, the review file untouched', async () => {
+    const { web, service, repo } = await setup()
+    await service.start()
+    const live = await openLive(web)
+    const { review } = await live.next('review')
+    repo.commit({ 'a.ts': 'three\n' })
+    expect((await live.next('review', message => message.review.head !== review.head)).review.head).toBe(repo.git('rev-parse', 'HEAD').trim())
+  }, 5000)
+
+  it('pushes the agent activity each time it changes', async () => {
+    const { web, service } = await setup()
+    await service.start()
+    const live = await openLive(web)
+    expect((await live.next('activity')).activity).toBeNull()
+    await service.activity.set('Reading a.ts')
+    expect((await live.next('activity')).activity).toMatchObject({ text: 'Reading a.ts' })
+  }, 5000)
+
+  it('refuses the upgrade from a foreign host, and on an unknown path', async () => {
+    const { web } = await setup()
+    await expect(openLive(web, { host: 'evil.example' })).rejects.toThrow('Unexpected server response: 403')
+    const unknown = new WebSocket(`ws://${new URL(web.url).host}/api/other`)
+    await expect(new Promise((resolve, reject) => unknown.once('open', resolve).once('error', reject))).rejects.toThrow('Unexpected server response: 404')
+  })
 })
 
 describe('repo images', () => {
