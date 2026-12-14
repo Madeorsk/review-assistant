@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { InvalidReviewError } from './review.ts'
-import { createReviewStore, reviewPath, rootedStorage, ReviewNotFoundError, RevisionConflictError } from './store.ts'
+import { createReviewStore, historyPath, reviewPath, rootedStorage, ReviewNotFoundError, RevisionConflictError } from './store.ts'
 import { aReview } from './testing/fixtures.ts'
 import { createMemoryStorage } from './testing/memory-storage.ts'
 
@@ -29,6 +29,20 @@ describe('review store', () => {
     await store.save({ ...first, base: 'newer' })
     await expect(store.save({ ...first, base: 'stale' })).rejects.toBeInstanceOf(RevisionConflictError)
     expect((await store.load('feat/login'))?.base).toBe('newer')
+  })
+
+  it('keeps the versions each save replaces, up to the last 20', async () => {
+    const store = createReviewStore(createMemoryStorage().storage)
+    let review = await store.save(aReview())
+    for (let save = 0; save < 25; save++) review = await store.save(review)
+    const history = await store.loadHistory('feat/login')
+    expect(history.map(version => version.revision)).toEqual(Array.from({ length: 20 }, (_, index) => index + 6))
+  })
+
+  it('reads an unreadable history as empty', async () => {
+    const { storage, files } = createMemoryStorage()
+    files.set(historyPath('feat/login'), 'not json')
+    expect(await createReviewStore(storage).loadHistory('feat/login')).toEqual([])
   })
 
   it('updates the latest review', async () => {
