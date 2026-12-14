@@ -143,6 +143,9 @@ export const createReviewService = ({ store, settings: settingsStore, git, now, 
   /** Commit hash of HEAD. */
   const headCommit = () => git.headCommit()
 
+  /** Absolute paths of the repo root and of its git folder. */
+  const locations = async () => ({ root: await git.repoRoot(), gitDir: await git.gitDir() })
+
   /** Text of a repo-relative file at HEAD. */
   const readFileAtHead = (path: string) => git.showAtHead(path)
 
@@ -275,7 +278,7 @@ export const createReviewService = ({ store, settings: settingsStore, git, now, 
     },
   }
 
-  return { read, readDiff, headCommit, readFileAtHead, readFileAtBase, changedAt, activity, start, setReviewPoints, history, restore, settings, setTests, setNonCriticalFiles, agentQueue, agent, user }
+  return { read, readDiff, headCommit, locations, readFileAtHead, readFileAtBase, changedAt, activity, start, setReviewPoints, history, restore, settings, setTests, setNonCriticalFiles, agentQueue, agent, user }
 }
 
 export type ReviewService = ReturnType<typeof createReviewService>

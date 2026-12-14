@@ -46,8 +46,11 @@ export const rootedStorage = (storage: StoragePort, root: () => Promise<string>)
   }
 }
 
+/** Repo-relative folder of the review files: reviews, their history, activity and settings. */
+export const REVIEW_FOLDER = '.claude/code-review'
+
 /** Path of a branch's review file. Slashes in the branch name become subdirectories. */
-export const reviewPath = (branch: string) => `.claude/code-review/${branch}.json`
+export const reviewPath = (branch: string) => `${REVIEW_FOLDER}/${branch}.json`
 
 /** Path of a branch's review history, beside its review file. */
 export const historyPath = (branch: string) => `.claude/code-review/${branch}.history`

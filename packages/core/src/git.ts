@@ -58,6 +58,9 @@ export const createGitReader = (process: ProcessPort) => {
   /** Absolute path of the repo's top-level directory. */
   const repoRoot = async () => (await git('rev-parse', '--show-toplevel')).trim()
 
+  /** Absolute path of the repo's git folder: `.git`, or a worktree's own folder in the main repo's. */
+  const gitDir = async () => (await git('rev-parse', '--absolute-git-dir')).trim()
+
   /** Parsed `base..HEAD` diff for a known base commit. */
   const diffFrom = async (base: string) => parseDiff(await git('-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-M', base, 'HEAD'))
 
@@ -80,7 +83,7 @@ export const createGitReader = (process: ProcessPort) => {
   /** Content of a repo-relative file at HEAD. Throws `GitError` when HEAD has no such file. */
   const showAtHead = (path: string) => showAt('HEAD', path)
 
-  return { currentBranch, resolveBase, repoRoot, headCommit, readBranchDiff, diffFrom, diffBetween, showAt, showAtHead }
+  return { currentBranch, resolveBase, repoRoot, gitDir, headCommit, readBranchDiff, diffFrom, diffBetween, showAt, showAtHead }
 }
 
 export type GitReader = ReturnType<typeof createGitReader>
