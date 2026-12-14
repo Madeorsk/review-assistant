@@ -486,12 +486,21 @@ describe('ReviewPage', () => {
     })
   })
 
-  it('says whether the review updates live, and that live comments need the Claude Code mod', async () => {
+  it('says whether the review updates live', async () => {
     render(<ReviewPage />)
     await screen.findByText('Connecting…')
     await act(async () => lastSocket().open())
-    expect(screen.getByText('Live')).toHaveAttribute('title', expect.stringContaining('only while the Claude Code mod runs'))
+    expect(screen.getByText('Live')).toHaveAttribute('title', 'Live updates on.')
     await act(async () => lastSocket().drop())
     expect(screen.getByText('Reconnecting…')).toHaveAttribute('title', expect.stringContaining('may be out of date'))
+  })
+
+  it('shows what Claude is doing in the header, or that it is idle', async () => {
+    render(<ReviewPage />)
+    expect(await screen.findByText('Claude is idle')).toBeInTheDocument()
+    await act(async () => lastSocket().push({ type: 'activity', activity: { text: 'Running pnpm check', at } }))
+    expect(screen.getByText('Running pnpm check')).toBeInTheDocument()
+    await act(async () => lastSocket().push({ type: 'activity', activity: null }))
+    expect(screen.getByText('Claude is idle')).toBeInTheDocument()
   })
 })

@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { api, useReview, useWorkspace } from '../api.ts'
 import { BrandApprove, BrandLoader, BrandMark } from '../components/Brand.tsx'
 import { CodeSettings } from '../components/CodeSettings.tsx'
-import { LiveStatus } from '../components/LiveStatus.tsx'
+import { AgentActivity, LiveStatus } from '../components/LiveStatus.tsx'
 import { PeekCard } from '../components/FileCard.tsx'
 import { OtherFiles } from '../components/OtherFiles.tsx'
 import { ReviewDone } from '../components/ReviewDone.tsx'
@@ -314,6 +314,7 @@ export const ReviewPage = () => {
           <strong>{review.branch}</strong>
         </span>
         <LiveStatus />
+        <AgentActivity />
         <span>{`points ${stats.points.done}/${stats.points.total} · tests ${stats.tests.done}/${stats.tests.total}`}</span>
         <Button type="button" size="sm" disabled={stats.batchable === 0} onClick={() => act(api.submitBatch)}>
           {`Submit batch (${stats.batchable})`}
