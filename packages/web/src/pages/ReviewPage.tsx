@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { api, useReview, useWorkspace } from '../api.ts'
 import { BrandApprove, BrandLoader, BrandMark } from '../components/Brand.tsx'
 import { CodeSettings } from '../components/CodeSettings.tsx'
+import { LiveStatus } from '../components/LiveStatus.tsx'
 import { PeekCard } from '../components/FileCard.tsx'
 import { OtherFiles } from '../components/OtherFiles.tsx'
 import { ReviewDone } from '../components/ReviewDone.tsx'
@@ -312,11 +313,11 @@ export const ReviewPage = () => {
           {showsDone ? <BrandApprove play={finale.celebrates} className="size-6 text-primary" /> : <BrandMark className="size-6 text-primary" />}
           <strong>{review.branch}</strong>
         </span>
+        <LiveStatus />
         <span>{`points ${stats.points.done}/${stats.points.total} · tests ${stats.tests.done}/${stats.tests.total}`}</span>
         <Button type="button" size="sm" disabled={stats.batchable === 0} onClick={() => act(api.submitBatch)}>
           {`Submit batch (${stats.batchable})`}
         </Button>
-        <span className="text-xs text-muted-foreground">Live comments wake the agent only while the Claude Code mod runs.</span>
         <span className="ml-auto flex items-center gap-4">
           <CodeSettings />
           <ThemeSwitch />

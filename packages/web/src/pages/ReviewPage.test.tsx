@@ -486,8 +486,12 @@ describe('ReviewPage', () => {
     })
   })
 
-  it('tells that live comments need the Claude Code mod', async () => {
+  it('says whether the review updates live, and that live comments need the Claude Code mod', async () => {
     render(<ReviewPage />)
-    expect(await screen.findByText(/only while the Claude Code mod runs/)).toBeInTheDocument()
+    await screen.findByText('Connecting…')
+    await act(async () => lastSocket().open())
+    expect(screen.getByText('Live')).toHaveAttribute('title', expect.stringContaining('only while the Claude Code mod runs'))
+    await act(async () => lastSocket().drop())
+    expect(screen.getByText('Reconnecting…')).toHaveAttribute('title', expect.stringContaining('may be out of date'))
   })
 })
